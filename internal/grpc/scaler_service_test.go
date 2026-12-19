@@ -13,11 +13,17 @@ import (
 )
 
 const (
-	tScalerNightly    = "nightly"
-	tScalerNightwatch = "nightwatch"
-	tScalerOther      = "other"
-	tPortalProduction = "production"
-	tKindK8s          = "K8s"
+	tScalerNightly     = "nightly"
+	tScalerNightwatch  = "nightwatch"
+	tScalerOther       = "other"
+	tPortalProduction  = "production"
+	tKindK8s           = "K8s"
+	tKindFlow          = "Flow"
+	tScalerFullEnv     = "full-env-downscale"
+	tScalerHealthyFlow = "healthy-flow"
+	tKindDeployments   = "deployments"
+	tNsStaging         = "staging"
+	tDetailTimeout     = "timeout"
 )
 
 func TestListScalersFilters(t *testing.T) {
@@ -28,7 +34,7 @@ func TestListScalersFilters(t *testing.T) {
 		Kind:   tKindK8s,
 		Name:   tScalerNightly,
 		Failed: []domainscaler.ResourceResult{{
-			Kind: "deployments", Namespace: "staging", Name: tNameAPI, Detail: "timeout",
+			Kind: tKindDeployments, Namespace: tNsStaging, Name: tNameAPI, Detail: tDetailTimeout,
 		}},
 	}))
 	require.NoError(t, store.Upsert(ctx, domainscaler.View{
@@ -41,7 +47,7 @@ func TestListScalersFilters(t *testing.T) {
 		Kind:   tKindK8s,
 		Name:   tScalerOther,
 		Failed: []domainscaler.ResourceResult{{
-			Kind: "deployments", Namespace: "prod", Name: tNameAPI, Detail: "timeout",
+			Kind: tKindDeployments, Namespace: "prod", Name: tNameAPI, Detail: tDetailTimeout,
 		}},
 	}))
 
@@ -54,6 +60,43 @@ func TestListScalersFilters(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, resp.Scalers, 1)
 	require.Equal(t, tScalerNightly, resp.Scalers[0].Name)
+}
+
+func TestListScalersFailingOnlyKeepsFlowStepFailures(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalMain,
+		Kind:   tKindFlow,
+		Name:   tScalerFullEnv,
+		Steps: []domainscaler.Step{{
+			Name:        "apps",
+			Kind:        tKindK8s,
+			FailedCount: 1,
+			Failed: []domainscaler.ResourceResult{{
+				Kind: tKindDeployments, Namespace: tNsStaging, Name: tNameAPI, Detail: tDetailTimeout,
+			}},
+		}},
+	}))
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalMain,
+		Kind:   tKindFlow,
+		Name:   tScalerHealthyFlow,
+		Steps: []domainscaler.Step{{
+			Name: "apps",
+			Kind: tKindK8s,
+		}},
+	}))
+
+	svc := svcgrpc.NewScalerService(store, nil)
+	resp, err := svc.ListScalers(ctx, &scalerv1.ListScalersRequest{
+		Portal:      tPortalMain,
+		FailingOnly: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, resp.Scalers, 1)
+	require.Equal(t, tScalerFullEnv, resp.Scalers[0].Name)
+	require.Empty(t, resp.Scalers[0].Failed)
 }
 
 func TestListScalersEmptyWhenNoEntries(t *testing.T) {

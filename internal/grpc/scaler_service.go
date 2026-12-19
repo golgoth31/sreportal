@@ -57,10 +57,22 @@ func matchesScaler(v domainscaler.View, search, kind string, failingOnly bool) b
 	if search != "" && !strings.Contains(strings.ToLower(v.Name), strings.ToLower(search)) {
 		return false
 	}
-	if failingOnly && len(v.Failed) == 0 {
+	if failingOnly && !scalerHasFailures(v) {
 		return false
 	}
 	return true
+}
+
+func scalerHasFailures(v domainscaler.View) bool {
+	if len(v.Failed) > 0 {
+		return true
+	}
+	for _, step := range v.Steps {
+		if step.FailedCount > 0 || len(step.Failed) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func scalerToProto(v domainscaler.View) *scalerv1.Scaler {

@@ -27,15 +27,21 @@ import (
 )
 
 const (
-	kindK8s          = "K8s"
-	scalerNightly    = "nightly"
-	scalerNightwatch = "nightwatch"
-	scalerOther      = "other"
-	portalProduction = "production"
-	keySearch        = "search"
-	keyPortal        = "portal"
-	keyFailingOnly   = "failing_only"
-	toolListScalers  = "list_scalers"
+	kindK8s           = "K8s"
+	scalerNightly     = "nightly"
+	scalerNightwatch  = "nightwatch"
+	scalerOther       = "other"
+	portalProduction  = "production"
+	keySearch         = "search"
+	keyPortal         = "portal"
+	keyFailingOnly    = "failing_only"
+	toolListScalers   = "list_scalers"
+	kindFlow          = "Flow"
+	scalerFullEnv     = "full-env-downscale"
+	scalerHealthyFlow = "healthy-flow"
+	kindDeployments   = "deployments"
+	nsStaging         = "staging"
+	detailTimeout     = "timeout"
 )
 
 func TestListScalersTool(t *testing.T) {
@@ -46,7 +52,7 @@ func TestListScalersTool(t *testing.T) {
 		Kind:   kindK8s,
 		Name:   scalerNightly,
 		Failed: []domainscaler.ResourceResult{{
-			Kind: "deployments", Namespace: "staging", Name: keyAPI, Detail: "timeout",
+			Kind: kindDeployments, Namespace: nsStaging, Name: keyAPI, Detail: detailTimeout,
 		}},
 	}))
 	require.NoError(t, store.Upsert(ctx, domainscaler.View{
@@ -59,7 +65,7 @@ func TestListScalersTool(t *testing.T) {
 		Kind:   kindK8s,
 		Name:   scalerOther,
 		Failed: []domainscaler.ResourceResult{{
-			Kind: "deployments", Namespace: "prod", Name: keyAPI, Detail: "timeout",
+			Kind: kindDeployments, Namespace: "prod", Name: keyAPI, Detail: detailTimeout,
 		}},
 	}))
 
@@ -76,4 +82,43 @@ func TestListScalersTool(t *testing.T) {
 	require.Contains(t, text, scalerNightly)
 	require.NotContains(t, text, scalerNightwatch)
 	require.NotContains(t, text, scalerOther)
+}
+
+func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: portalMain,
+		Kind:   kindFlow,
+		Name:   scalerFullEnv,
+		Steps: []domainscaler.Step{{
+			Name:        "apps",
+			Kind:        kindK8s,
+			FailedCount: 1,
+			Failed: []domainscaler.ResourceResult{{
+				Kind: kindDeployments, Namespace: nsStaging, Name: keyAPI, Detail: detailTimeout,
+			}},
+		}},
+	}))
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: portalMain,
+		Kind:   kindFlow,
+		Name:   scalerHealthyFlow,
+		Steps: []domainscaler.Step{{
+			Name: "apps",
+			Kind: kindK8s,
+		}},
+	}))
+
+	server := NewScalerServer(store)
+	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
+		keyPortal:      portalMain,
+		keyFailingOnly: true,
+	}))
+	require.NoError(t, err)
+	require.False(t, isErrorResult(result))
+
+	text := extractTextContent(result)
+	require.Contains(t, text, scalerFullEnv)
+	require.NotContains(t, text, scalerHealthyFlow)
 }
