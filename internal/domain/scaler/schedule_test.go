@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
-func mustLoc(t *testing.T, name string) *time.Location {
+func parisLoc(t *testing.T) *time.Location {
 	t.Helper()
-	loc, err := time.LoadLocation(name)
+	loc, err := time.LoadLocation("Europe/Paris")
 	if err != nil {
-		t.Fatalf("load location %q: %v", name, err)
+		t.Fatalf("load Europe/Paris: %v", err)
 	}
 	return loc
 }
@@ -28,15 +28,15 @@ func nightWindow(name, typ string) PeriodWindow {
 
 func TestMidnightWindow(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
-	periods := []PeriodWindow{nightWindow("night", "down")}
+	paris := parisLoc(t)
+	periods := []PeriodWindow{nightWindow("night", PeriodDown)}
 
 	at := time.Date(2026, 12, 16, 22, 0, 0, 0, paris)
 	got, err := EvaluateSchedule(periods, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" || got.ActiveName != "night" || !got.InWindow {
+	if got.ActiveType != PeriodDown || got.ActiveName != "night" || !got.InWindow {
 		t.Fatalf("22:00 Paris: got %+v, want active down/night", got)
 	}
 	if want := time.Date(2026, 12, 17, 7, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
@@ -49,7 +49,7 @@ func TestMidnightWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" || !got.InWindow {
+	if got.ActiveType != PeriodDown || !got.InWindow {
 		t.Fatalf("03:00 Paris: got %+v, want active down", got)
 	}
 	if want := time.Date(2026, 12, 17, 7, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
@@ -61,7 +61,7 @@ func TestMidnightWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "noaction" || got.InWindow || got.ActiveName != "" {
+	if got.ActiveType != PeriodNoAction || got.InWindow || got.ActiveName != "" {
 		t.Fatalf("12:00 Paris: got %+v, want noaction", got)
 	}
 	if want := time.Date(2026, 12, 16, 19, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
@@ -73,24 +73,24 @@ func TestTimezoneConversion(t *testing.T) {
 	t.Parallel()
 	// 21:30 UTC is 22:30 Paris in December: inside the window.
 	at := time.Date(2026, 12, 16, 21, 30, 0, 0, time.UTC)
-	got, err := EvaluateSchedule([]PeriodWindow{nightWindow("night", "down")}, at)
+	got, err := EvaluateSchedule([]PeriodWindow{nightWindow("night", PeriodDown)}, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" {
+	if got.ActiveType != PeriodDown {
 		t.Fatalf("got %+v, want down", got)
 	}
 }
 
 func TestEmptyTimezoneIsUTC(t *testing.T) {
 	t.Parallel()
-	p := PeriodWindow{Name: "w", Type: "up", Recurring: true, Days: []string{"all"}, Start: "08:00", End: "10:00"}
+	p := PeriodWindow{Name: "w", Type: PeriodUp, Recurring: true, Days: []string{"all"}, Start: "08:00", End: "10:00"}
 	at := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
 	got, err := EvaluateSchedule([]PeriodWindow{p}, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "up" {
+	if got.ActiveType != PeriodUp {
 		t.Fatalf("got %+v, want up", got)
 	}
 	if want := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC); !got.NextTransition.Equal(want) {
@@ -100,7 +100,7 @@ func TestEmptyTimezoneIsUTC(t *testing.T) {
 
 func TestUnknownTimezone(t *testing.T) {
 	t.Parallel()
-	p := nightWindow("night", "down")
+	p := nightWindow("night", PeriodDown)
 	p.Timezone = "Mars/Olympus"
 	if _, err := EvaluateSchedule([]PeriodWindow{p}, time.Now()); err == nil {
 		t.Fatal("expected error for unknown timezone")
@@ -109,8 +109,8 @@ func TestUnknownTimezone(t *testing.T) {
 
 func TestDaysFilter(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
-	p := nightWindow("friday-night", "down")
+	paris := parisLoc(t)
+	p := nightWindow("friday-night", PeriodDown)
 	p.Days = []string{"fri"}
 
 	// 2026-12-18 is a Friday; 2026-12-19 a Saturday.
@@ -119,7 +119,7 @@ func TestDaysFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" {
+	if got.ActiveType != PeriodDown {
 		t.Fatalf("Friday 22:00: got %+v, want down", got)
 	}
 
@@ -129,7 +129,7 @@ func TestDaysFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" {
+	if got.ActiveType != PeriodDown {
 		t.Fatalf("Saturday 03:00: got %+v, want down", got)
 	}
 
@@ -139,7 +139,7 @@ func TestDaysFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "noaction" {
+	if got.ActiveType != PeriodNoAction {
 		t.Fatalf("Saturday 22:00: got %+v, want noaction", got)
 	}
 	if want := time.Date(2026, 12, 25, 19, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
@@ -149,7 +149,7 @@ func TestDaysFilter(t *testing.T) {
 
 func TestInvalidDay(t *testing.T) {
 	t.Parallel()
-	p := nightWindow("night", "down")
+	p := nightWindow("night", PeriodDown)
 	p.Days = []string{"funday"}
 	if _, err := EvaluateSchedule([]PeriodWindow{p}, time.Now()); err == nil {
 		t.Fatal("expected error for invalid day")
@@ -158,7 +158,7 @@ func TestInvalidDay(t *testing.T) {
 
 func TestInvalidClock(t *testing.T) {
 	t.Parallel()
-	p := nightWindow("night", "down")
+	p := nightWindow("night", PeriodDown)
 	p.Start = "7pm"
 	if _, err := EvaluateSchedule([]PeriodWindow{p}, time.Now()); err == nil {
 		t.Fatal("expected error for invalid start time")
@@ -167,8 +167,8 @@ func TestInvalidClock(t *testing.T) {
 
 func TestReverseWindow(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
-	p := nightWindow("night", "down")
+	paris := parisLoc(t)
+	p := nightWindow("night", PeriodDown)
 	p.Reverse = true
 
 	at := time.Date(2026, 12, 16, 22, 0, 0, 0, paris)
@@ -176,7 +176,7 @@ func TestReverseWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "noaction" || got.InWindow {
+	if got.ActiveType != PeriodNoAction || got.InWindow {
 		t.Fatalf("22:00 reversed: got %+v, want noaction", got)
 	}
 	// Boundary is the end of the plain window.
@@ -189,23 +189,23 @@ func TestReverseWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" || !got.InWindow {
+	if got.ActiveType != PeriodDown || !got.InWindow {
 		t.Fatalf("12:00 reversed: got %+v, want down", got)
 	}
 }
 
 func TestFirstPeriodWins(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
-	first := nightWindow("first", "down")
-	second := nightWindow("second", "up")
+	paris := parisLoc(t)
+	first := nightWindow("first", PeriodDown)
+	second := nightWindow("second", PeriodUp)
 	at := time.Date(2026, 12, 16, 22, 0, 0, 0, paris)
 
 	got, err := EvaluateSchedule([]PeriodWindow{first, second}, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" || got.ActiveName != "first" {
+	if got.ActiveType != PeriodDown || got.ActiveName != "first" {
 		t.Fatalf("got %+v, want first/down", got)
 	}
 
@@ -213,7 +213,7 @@ func TestFirstPeriodWins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "up" || got.ActiveName != "second" {
+	if got.ActiveType != PeriodUp || got.ActiveName != "second" {
 		t.Fatalf("got %+v, want second/up", got)
 	}
 }
@@ -221,7 +221,7 @@ func TestFirstPeriodWins(t *testing.T) {
 func fixedWindow(start, end string) PeriodWindow {
 	return PeriodWindow{
 		Name:     "fixed",
-		Type:     "down",
+		Type:     PeriodDown,
 		Timezone: "Europe/Paris",
 		Start:    start,
 		End:      end,
@@ -230,14 +230,14 @@ func fixedWindow(start, end string) PeriodWindow {
 
 func TestFixedWindowActive(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
+	paris := parisLoc(t)
 	p := fixedWindow("2026-12-16 10:00:00", "2026-12-17 10:00:00")
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, paris)
 	got, err := EvaluateSchedule([]PeriodWindow{p}, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "down" || !got.InWindow {
+	if got.ActiveType != PeriodDown || !got.InWindow {
 		t.Fatalf("got %+v, want down", got)
 	}
 	if want := time.Date(2026, 12, 17, 10, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
@@ -247,14 +247,14 @@ func TestFixedWindowActive(t *testing.T) {
 
 func TestFixedWindowInTheFuture(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
+	paris := parisLoc(t)
 	p := fixedWindow("2026-12-25 10:00:00", "2026-12-26 10:00:00")
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, paris)
 	got, err := EvaluateSchedule([]PeriodWindow{p}, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "noaction" {
+	if got.ActiveType != PeriodNoAction {
 		t.Fatalf("got %+v, want noaction", got)
 	}
 	if want := time.Date(2026, 12, 25, 10, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
@@ -264,14 +264,14 @@ func TestFixedWindowInTheFuture(t *testing.T) {
 
 func TestFixedWindowInThePast(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
+	paris := parisLoc(t)
 	p := fixedWindow("2026-12-14 10:00:00", "2026-12-15 10:00:00")
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, paris)
 	got, err := EvaluateSchedule([]PeriodWindow{p}, at)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "noaction" || got.InWindow {
+	if got.ActiveType != PeriodNoAction || got.InWindow {
 		t.Fatalf("got %+v, want noaction", got)
 	}
 	if !got.NextTransition.IsZero() {
@@ -289,8 +289,8 @@ func TestInvalidFixedWindow(t *testing.T) {
 
 func TestNextTransitionNearestAcrossPeriods(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
-	night := nightWindow("night", "down")
+	paris := parisLoc(t)
+	night := nightWindow("night", PeriodDown)
 	soon := fixedWindow("2026-12-16 13:00:00", "2026-12-16 14:00:00")
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, paris)
 	got, err := EvaluateSchedule([]PeriodWindow{night, soon}, at)
@@ -308,18 +308,18 @@ func TestNoPeriods(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != "noaction" || got.InWindow || !got.NextTransition.IsZero() || got.Approximate {
+	if got.ActiveType != PeriodNoAction || got.InWindow || !got.NextTransition.IsZero() || got.Approximate {
 		t.Fatalf("got %+v, want idle zero result", got)
 	}
 }
 
 func TestOnceIsApproximate(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
+	paris := parisLoc(t)
 	at := time.Date(2026, 12, 16, 22, 0, 0, 0, paris)
 
-	plain := nightWindow("night", "down")
-	once := nightWindow("night", "down")
+	plain := nightWindow("night", PeriodDown)
+	once := nightWindow("night", PeriodDown)
 	once.Once = true
 
 	base, err := EvaluateSchedule([]PeriodWindow{plain}, at)
@@ -346,11 +346,11 @@ func TestOnceIsApproximate(t *testing.T) {
 
 func TestGracePeriodIsApproximate(t *testing.T) {
 	t.Parallel()
-	paris := mustLoc(t, "Europe/Paris")
+	paris := parisLoc(t)
 	at := time.Date(2026, 12, 16, 22, 0, 0, 0, paris)
 
-	plain := nightWindow("night", "down")
-	grace := nightWindow("night", "down")
+	plain := nightWindow("night", PeriodDown)
+	grace := nightWindow("night", PeriodDown)
 	grace.GracePeriod = "5m"
 
 	base, err := EvaluateSchedule([]PeriodWindow{plain}, at)

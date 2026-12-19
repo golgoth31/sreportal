@@ -14,30 +14,30 @@ func TestLegacyStatusDerivesReady(t *testing.T) {
 	}{
 		{
 			name:       "failed with down period",
-			periodType: "down",
+			periodType: PeriodDown,
 			failed:     1,
-			want:       ReadyView{Status: "False", Reason: "ScalingFailed"},
+			want:       ReadyView{Status: ReadyFalse, Reason: ReasonScalingFailed},
 		},
 		{
 			name:       "noaction without failure",
-			periodType: "noaction",
-			want:       ReadyView{Status: "True", Reason: "NoAction"},
+			periodType: PeriodNoAction,
+			want:       ReadyView{Status: ReadyTrue, Reason: ReasonNoAction},
 		},
 		{
 			name:       "down without failure",
-			periodType: "down",
-			want:       ReadyView{Status: "True", Reason: "PeriodApplied"},
+			periodType: PeriodDown,
+			want:       ReadyView{Status: ReadyTrue, Reason: ReasonPeriodApplied},
 		},
 		{
 			name:       "up without failure",
-			periodType: "up",
-			want:       ReadyView{Status: "True", Reason: "PeriodApplied"},
+			periodType: PeriodUp,
+			want:       ReadyView{Status: ReadyTrue, Reason: ReasonPeriodApplied},
 		},
 		{
 			name:       "failed without period type",
 			periodType: "",
 			failed:     2,
-			want:       ReadyView{Status: "False", Reason: "ScalingFailed"},
+			want:       ReadyView{Status: ReadyFalse, Reason: ReasonScalingFailed},
 		},
 		{
 			name:       "no period type no failure",
@@ -52,15 +52,15 @@ func TestLegacyStatusDerivesReady(t *testing.T) {
 		{
 			name:       "condition wins",
 			condition:  &ReadyView{Status: "Unknown", Reason: "ChildrenNotReady", Message: "waiting"},
-			periodType: "down",
+			periodType: PeriodDown,
 			failed:     3,
 			want:       ReadyView{Status: "Unknown", Reason: "ChildrenNotReady", Message: "waiting"},
 		},
 		{
 			name:       "condition with empty status falls back",
 			condition:  &ReadyView{Reason: "x"},
-			periodType: "up",
-			want:       ReadyView{Status: "True", Reason: "PeriodApplied"},
+			periodType: PeriodUp,
+			want:       ReadyView{Status: ReadyTrue, Reason: ReasonPeriodApplied},
 		},
 	}
 

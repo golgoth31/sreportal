@@ -13,6 +13,16 @@ const (
 	PeriodNoAction = "noaction"
 )
 
+// Ready statuses and the reasons derived when the upstream condition is absent.
+const (
+	ReadyTrue  = "True"
+	ReadyFalse = "False"
+
+	ReasonScalingFailed = "ScalingFailed"
+	ReasonPeriodApplied = "PeriodApplied"
+	ReasonNoAction      = "NoAction"
+)
+
 // PeriodWindow is one scheduling period of a scaler, copied from its spec.
 type PeriodWindow struct {
 	Name, Type, Timezone string

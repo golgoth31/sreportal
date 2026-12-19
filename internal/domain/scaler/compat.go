@@ -9,13 +9,13 @@ func DeriveReady(condition *ReadyView, periodType string, failed int) ReadyView 
 		return *condition
 	}
 	if failed > 0 {
-		return ReadyView{Status: "False", Reason: "ScalingFailed"}
+		return ReadyView{Status: ReadyFalse, Reason: ReasonScalingFailed}
 	}
 	switch periodType {
 	case PeriodUp, PeriodDown:
-		return ReadyView{Status: "True", Reason: "PeriodApplied"}
+		return ReadyView{Status: ReadyTrue, Reason: ReasonPeriodApplied}
 	case PeriodNoAction:
-		return ReadyView{Status: "True", Reason: "NoAction"}
+		return ReadyView{Status: ReadyTrue, Reason: ReasonNoAction}
 	default:
 		return ReadyView{}
 	}
