@@ -5,6 +5,7 @@ Pins from manifests; docs/content/docs/development.md still says Go 1.25+ and is
 ## Operator
 - Module `github.com/golgoth31/sreportal`, `go 1.27.3`
 - Kubebuilder + controller-runtime v0.25.3, k8s.io/* v0.37.4
+- Do not bump k8s.io/* to v0.38 or kube-openapi past 2026-07 until controller-runtime v0.26; those pulls structured-merge-diff v7 and break the v0.25 fake client
 - Connect: `connectrpc.com/connect/v2`, Buf codegen
 - HTTP: Echo v5, h2c, web bind `:8090`
 - MCP: mark3labs/mcp-go; enabled with `--enable-mcp`
