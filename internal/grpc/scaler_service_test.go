@@ -24,6 +24,7 @@ const (
 	tKindDeployments   = "deployments"
 	tNsStaging         = "staging"
 	tDetailTimeout     = "timeout"
+	tStepApps          = "apps"
 )
 
 func TestListScalersFilters(t *testing.T) {
@@ -70,7 +71,7 @@ func TestListScalersFailingOnlyKeepsFlowStepFailures(t *testing.T) {
 		Kind:   tKindFlow,
 		Name:   tScalerFullEnv,
 		Steps: []domainscaler.Step{{
-			Name:        "apps",
+			Name:        tStepApps,
 			Kind:        tKindK8s,
 			FailedCount: 1,
 			Failed: []domainscaler.ResourceResult{{
@@ -83,7 +84,7 @@ func TestListScalersFailingOnlyKeepsFlowStepFailures(t *testing.T) {
 		Kind:   tKindFlow,
 		Name:   tScalerHealthyFlow,
 		Steps: []domainscaler.Step{{
-			Name: "apps",
+			Name: tStepApps,
 			Kind: tKindK8s,
 		}},
 	}))
@@ -97,6 +98,33 @@ func TestListScalersFailingOnlyKeepsFlowStepFailures(t *testing.T) {
 	require.Len(t, resp.Scalers, 1)
 	require.Equal(t, tScalerFullEnv, resp.Scalers[0].Name)
 	require.Empty(t, resp.Scalers[0].Failed)
+}
+
+func TestListScalersFlowCountsFromSteps(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalMain,
+		Kind:   tKindFlow,
+		Name:   tScalerFullEnv,
+		Steps: []domainscaler.Step{{
+			Name:         tStepApps,
+			Kind:         tKindK8s,
+			SuccessCount: 12,
+			FailedCount:  0,
+			Failed: []domainscaler.ResourceResult{{
+				Kind: tKindDeployments, Namespace: tNsStaging, Name: tNameAPI, Detail: tDetailTimeout,
+			}},
+		}},
+	}))
+
+	svc := svcgrpc.NewScalerService(store, nil)
+	resp, err := svc.ListScalers(ctx, &scalerv1.ListScalersRequest{Portal: tPortalMain})
+	require.NoError(t, err)
+	require.Len(t, resp.Scalers, 1)
+	require.Empty(t, resp.Scalers[0].Failed)
+	require.Equal(t, int32(12), resp.Scalers[0].SuccessCount)
+	require.Equal(t, int32(1), resp.Scalers[0].FailedCount)
 }
 
 func TestListScalersEmptyWhenNoEntries(t *testing.T) {

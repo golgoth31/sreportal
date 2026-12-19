@@ -114,13 +114,96 @@ export function formatResourceRef(resource: ScalerResource): string {
   return resource.name;
 }
 
+function isIdlePeriodName(periodName: string): boolean {
+  const name = periodName.trim().toLowerCase();
+  return name === "" || name === "noaction";
+}
+
+function clockHHMM(value: string): string {
+  const match = value.trim().match(/(\d{1,2}):(\d{2})/);
+  const hour = match?.[1];
+  const minute = match?.[2];
+  if (!hour || !minute) return "";
+  return `${hour.padStart(2, "0")}:${minute}`;
+}
+
+function localDateKey(date: Date, timeZone: string): string {
+  try {
+    return date.toLocaleDateString("en-CA", { timeZone });
+  } catch {
+    return date.toLocaleDateString("en-CA", { timeZone: "UTC" });
+  }
+}
+
+function periodOwnsTransition(period: ScalerPeriod, iso: string): boolean {
+  const zone = period.timezone.trim() || "UTC";
+  const clock = formatClock(iso, zone);
+  if (!clock) return false;
+  if (period.recurring) {
+    return clock === clockHHMM(period.start) || clock === clockHHMM(period.end);
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return false;
+  const stamp = `${localDateKey(date, zone)} ${clock}:00`;
+  return stamp === period.start.trim() || stamp === period.end.trim();
+}
+
 /** Empty period timezone is UTC, matching spec 8.4. */
 export function scalerClockTimeZone(scaler: Scaler): string {
   const current = scaler.periods.find(
     (period) => period.name === scaler.periodName,
   );
-  if (!current) return "UTC";
-  return current.timezone.trim() || "UTC";
+  if (current && !isIdlePeriodName(scaler.periodName)) {
+    return current.timezone.trim() || "UTC";
+  }
+  if (scaler.nextTransition) {
+    const owner = scaler.periods.find((period) =>
+      periodOwnsTransition(period, scaler.nextTransition),
+    );
+    if (owner) return owner.timezone.trim() || "UTC";
+  }
+  const withZone = scaler.periods.find((period) => period.timezone.trim());
+  if (withZone) return withZone.timezone.trim();
+  return "UTC";
+}
+
+/** Format the next change with weekday, and the date when it is not today. */
+export function formatNextChange(
+  iso: string,
+  timeZone = "UTC",
+  now = new Date(),
+): string {
+  const clock = formatClock(iso, timeZone);
+  if (!clock) return "";
+  const date = new Date(iso);
+  const zone = timeZone.trim() || "UTC";
+  let weekday = "";
+  let dayMonth = "";
+  try {
+    weekday = date.toLocaleDateString("en-GB", {
+      weekday: "short",
+      timeZone: zone,
+    });
+    dayMonth = date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: zone,
+    });
+  } catch {
+    weekday = date.toLocaleDateString("en-GB", {
+      weekday: "short",
+      timeZone: "UTC",
+    });
+    dayMonth = date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  }
+  if (localDateKey(date, zone) === localDateKey(now, zone)) {
+    return `${weekday} ${clock}`;
+  }
+  return `${weekday} ${dayMonth} ${clock}`;
 }
 
 /** Format an ISO instant as HH:mm in the given IANA timezone. */

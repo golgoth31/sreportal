@@ -42,6 +42,7 @@ const (
 	kindDeployments   = "deployments"
 	nsStaging         = "staging"
 	detailTimeout     = "timeout"
+	stepApps          = "apps"
 )
 
 func TestListScalersTool(t *testing.T) {
@@ -92,7 +93,7 @@ func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
 		Kind:   kindFlow,
 		Name:   scalerFullEnv,
 		Steps: []domainscaler.Step{{
-			Name:        "apps",
+			Name:        stepApps,
 			Kind:        kindK8s,
 			FailedCount: 1,
 			Failed: []domainscaler.ResourceResult{{
@@ -105,7 +106,7 @@ func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
 		Kind:   kindFlow,
 		Name:   scalerHealthyFlow,
 		Steps: []domainscaler.Step{{
-			Name: "apps",
+			Name: stepApps,
 			Kind: kindK8s,
 		}},
 	}))
@@ -121,4 +122,35 @@ func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
 	text := extractTextContent(result)
 	require.Contains(t, text, scalerFullEnv)
 	require.NotContains(t, text, scalerHealthyFlow)
+}
+
+func TestListScalersToolFlowCountsFromSteps(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: portalMain,
+		Kind:   kindFlow,
+		Name:   scalerFullEnv,
+		Steps: []domainscaler.Step{{
+			Name:         stepApps,
+			Kind:         kindK8s,
+			SuccessCount: 12,
+			FailedCount:  0,
+			Failed: []domainscaler.ResourceResult{{
+				Kind: kindDeployments, Namespace: nsStaging, Name: keyAPI, Detail: detailTimeout,
+			}},
+		}},
+	}))
+
+	server := NewScalerServer(store)
+	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
+		keyPortal: portalMain,
+	}))
+	require.NoError(t, err)
+	require.False(t, isErrorResult(result))
+
+	text := extractTextContent(result)
+	require.Contains(t, text, scalerFullEnv)
+	require.Contains(t, text, `"success_count": 12`)
+	require.Contains(t, text, `"failed_count": 1`)
 }

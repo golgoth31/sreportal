@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Scaler } from "../domain/scaler.types";
 import { ScalerList } from "./ScalerList";
@@ -56,7 +56,13 @@ const nightlyDownscale: Scaler = {
   failedCount: 1,
 };
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
 });
 
@@ -74,7 +80,7 @@ describe("ScalerList", () => {
     expect(screen.getByText("DOWN")).toBeInTheDocument();
     expect(screen.getByText("Dry run")).toBeInTheDocument();
     expect(screen.getByText("Stale")).toBeInTheDocument();
-    expect(screen.getByText("07:00")).toBeInTheDocument();
+    expect(screen.getByText(/07:00/)).toBeInTheDocument();
     expect(screen.getByText("staging/api")).toBeInTheDocument();
   });
 
@@ -91,5 +97,61 @@ describe("ScalerList", () => {
     expect(
       screen.getByText("No scalers are routed to this portal."),
     ).toBeInTheDocument();
+  });
+
+  it("shows an idle Paris window at the local evening hour", () => {
+    const idle: Scaler = {
+      ...nightlyDownscale,
+      dryRun: false,
+      stale: false,
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-17T19:00:00+01:00",
+      failed: [],
+      failedCount: 0,
+    };
+    render(
+      <ScalerList
+        scalers={[idle]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("IDLE")).toBeInTheDocument();
+    expect(screen.getByText(/19:00/)).toBeInTheDocument();
+    expect(screen.queryByText(/18:00/)).not.toBeInTheDocument();
+  });
+
+  it("marks an approximate next change", () => {
+    render(
+      <ScalerList
+        scalers={[{ ...nightlyDownscale, approximate: true }]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/approx/i)).toBeInTheDocument();
+    expect(screen.getByText(/07:00/)).toBeInTheDocument();
+  });
+
+  it("includes the weekday when the next change is not today", () => {
+    vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+    render(
+      <ScalerList
+        scalers={[nightlyDownscale]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/Thu/)).toBeInTheDocument();
+    expect(screen.getByText(/07:00/)).toBeInTheDocument();
+    expect(screen.getByText(/17 Dec/)).toBeInTheDocument();
   });
 });

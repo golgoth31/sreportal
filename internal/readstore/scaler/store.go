@@ -47,15 +47,30 @@ func (s *Store) Upsert(_ context.Context, view domainscaler.View) error {
 func (s *Store) Delete(_ context.Context, portal, kind, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.deleteLocked(portal, kind, name)
+	return nil
+}
+
+// DeleteKindName implements domainscaler.Writer. It removes kind/name from
+// every portal, including slices written by ReplacePortal.
+func (s *Store) DeleteKindName(_ context.Context, kind, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for portal := range s.portals {
+		s.deleteLocked(portal, kind, name)
+	}
+	return nil
+}
+
+func (s *Store) deleteLocked(portal, kind, name string) {
 	bucket, ok := s.portals[portal]
 	if !ok {
-		return nil
+		return
 	}
 	delete(bucket, viewKey{Kind: kind, Name: name})
 	if len(bucket) == 0 {
 		delete(s.portals, portal)
 	}
-	return nil
 }
 
 // ReplacePortal implements domainscaler.Writer. It replaces every view of the

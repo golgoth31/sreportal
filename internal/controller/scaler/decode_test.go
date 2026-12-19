@@ -15,18 +15,28 @@ import (
 
 // decodeNow is 23:00 in Europe/Paris, inside the 19:00-07:00 fixture window.
 const (
-	periodNight   = "night"
-	keyName       = "name"
-	keyType       = "type"
-	keyStatus     = "status"
-	keyKind       = "kind"
-	keyAPIVersion = "apiVersion"
-	keyMetadata   = "metadata"
-	keySpec       = "spec"
-	keyPeriods    = "periods"
-	stepVMs       = "vms"
-	scalerAPI     = "kubecloudscaler.cloud/v1alpha3"
-	failedAPI     = "api"
+	periodNight            = "night"
+	keyName                = "name"
+	keyType                = "type"
+	keyStatus              = "status"
+	keyKind                = "kind"
+	keyAPIVersion          = "apiVersion"
+	keyMetadata            = "metadata"
+	keySpec                = "spec"
+	keyPeriods             = "periods"
+	stepVMs                = "vms"
+	scalerAPI              = "kubecloudscaler.cloud/v1alpha3"
+	failedAPI              = "api"
+	reasonConflict         = "conflict"
+	keyGeneration          = "generation"
+	keyTime                = "time"
+	keyStartTime           = "startTime"
+	keyEndTime             = "endTime"
+	reasonChildrenNotReady = "ChildrenNotReady"
+	keyPeriodType          = "periodType"
+	typeDeployments        = "deployments"
+	readyUnknown           = "Unknown"
+	keyReason              = "reason"
 )
 
 var decodeNow = time.Date(2026, time.December, 19, 22, 0, 0, 0, time.UTC)
@@ -72,7 +82,7 @@ func TestDecodeCurrentStatus(t *testing.T) {
 	if view.Failed[0].Namespace != "" {
 		t.Errorf("failed namespace = %q, want empty", view.Failed[0].Namespace)
 	}
-	if view.Failed[0].Name != failedAPI || view.Failed[0].Detail != "conflict" {
+	if view.Failed[0].Name != failedAPI || view.Failed[0].Detail != reasonConflict {
 		t.Errorf("failed row = %+v", view.Failed[0])
 	}
 	if view.Stale {
@@ -180,14 +190,14 @@ func TestDecodeGcp(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		keyAPIVersion: scalerAPI,
 		keyKind:       KindGcp,
-		keyMetadata:   map[string]any{keyName: stepVMs, "generation": int64(1)},
+		keyMetadata:   map[string]any{keyName: stepVMs, keyGeneration: int64(1)},
 		keySpec: map[string]any{
 			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodUp,
-				"time": map[string]any{"fixed": map[string]any{
-					"startTime": "2026-12-19 00:00:00",
-					"endTime":   "2026-12-20 00:00:00",
-					"once":      true,
+				keyTime: map[string]any{"fixed": map[string]any{
+					keyStartTime: "2026-12-19 00:00:00",
+					keyEndTime:   "2026-12-20 00:00:00",
+					"once":       true,
 				}},
 			}},
 			"resources": map[string]any{"types": []any{"vm-instances"}},
@@ -228,7 +238,7 @@ func flowObject(resources any) *unstructured.Unstructured {
 	status := map[string]any{
 		"currentPeriod": map[string]any{keyType: domainscaler.PeriodDown, keyName: periodNight},
 		"conditions": []any{map[string]any{
-			"type": "Ready", "status": "Unknown", "reason": "ChildrenNotReady",
+			"type": "Ready", "status": readyUnknown, "reason": reasonChildrenNotReady,
 		}},
 	}
 	if resources != nil {
@@ -237,12 +247,12 @@ func flowObject(resources any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		keyAPIVersion: scalerAPI,
 		keyKind:       KindFlow,
-		keyMetadata:   map[string]any{keyName: "full-env", "generation": int64(2)},
+		keyMetadata:   map[string]any{keyName: "full-env", keyGeneration: int64(2)},
 		keySpec: map[string]any{
 			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodDown, keyName: periodNight,
-				"time": map[string]any{"recurring": map[string]any{
-					"days": []any{"mon", "tue"}, "startTime": "20:00", "endTime": "23:00",
+				keyTime: map[string]any{"recurring": map[string]any{
+					"days": []any{"mon", "tue"}, keyStartTime: "20:00", keyEndTime: "23:00",
 				}},
 			}},
 		},
@@ -255,7 +265,7 @@ func TestDecodeFlowSteps(t *testing.T) {
 
 	view, err := Decode(flowObject([]any{
 		map[string]any{
-			"name": "apps", keyKind: "K8s", "periodType": domainscaler.PeriodDown, "periodName": "night",
+			"name": "apps", keyKind: "K8s", keyPeriodType: domainscaler.PeriodDown, "periodName": "night",
 			"ready": "True", "successCount": int64(12),
 		},
 		map[string]any{
@@ -284,7 +294,7 @@ func TestDecodeFlowSteps(t *testing.T) {
 			t.Errorf("Steps[%d] = %+v, want %+v", i, got, want[i])
 		}
 	}
-	if view.Ready.Status != "Unknown" || view.Ready.Reason != "ChildrenNotReady" {
+	if view.Ready.Status != readyUnknown || view.Ready.Reason != reasonChildrenNotReady {
 		t.Errorf("Ready = %+v", view.Ready)
 	}
 }
@@ -309,12 +319,64 @@ func TestDecodeFlowStepsAbsentVersusEmpty(t *testing.T) {
 	}
 }
 
+func TestDecodeFlowWithoutCurrentPeriodUsesSchedule(t *testing.T) {
+	t.Parallel()
+
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindFlow,
+		keyMetadata:   map[string]any{keyName: "full-env", keyGeneration: int64(1)},
+		keySpec: map[string]any{
+			keyPeriods: []any{map[string]any{
+				keyType: domainscaler.PeriodDown, keyName: periodNight,
+				keyTime: map[string]any{"recurring": map[string]any{
+					"days": []any{"all"}, keyStartTime: "19:00", keyEndTime: "07:00",
+					"timezone": "Europe/Paris",
+				}},
+			}},
+		},
+		keyStatus: map[string]any{
+			"conditions": []any{map[string]any{
+				"type": "Ready", "status": readyUnknown, "reason": reasonChildrenNotReady,
+			}},
+		},
+	}}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if view.PeriodType != domainscaler.PeriodDown {
+		t.Errorf("PeriodType = %q, want %q from the active schedule", view.PeriodType, domainscaler.PeriodDown)
+	}
+	if !view.InWindow {
+		t.Error("InWindow = false, want true")
+	}
+}
+
+func TestDecodePrefersStatusPeriodType(t *testing.T) {
+	t.Parallel()
+
+	obj := loadFixture(t, "status-current.json")
+	if err := unstructured.SetNestedField(obj.Object, domainscaler.PeriodUp, "status", "currentPeriod", "type"); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if view.PeriodType != domainscaler.PeriodUp {
+		t.Errorf("PeriodType = %q, want status %q", view.PeriodType, domainscaler.PeriodUp)
+	}
+}
+
 func TestDecodeInvalidPeriodKeepsView(t *testing.T) {
 	t.Parallel()
 
 	obj := loadFixture(t, "status-current.json")
 	periods, _, _ := unstructured.NestedSlice(obj.Object, "spec", "periods")
-	rec := periods[0].(map[string]any)["time"].(map[string]any)["recurring"].(map[string]any)
+	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
 	rec["timezone"] = "Nowhere/Land"
 	if err := unstructured.SetNestedSlice(obj.Object, periods, "spec", "periods"); err != nil {
 		t.Fatal(err)
@@ -357,7 +419,7 @@ func TestDecodeDoesNotShareSlicesWithObject(t *testing.T) {
 	view.Namespaces[0] = "mutated"
 
 	types, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "resources", "types")
-	if types[0] != "deployments" {
+	if types[0] != typeDeployments {
 		t.Errorf("object mutated through view: %v", types)
 	}
 }

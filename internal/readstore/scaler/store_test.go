@@ -12,6 +12,7 @@ const (
 	kindGcp    = "Gcp"
 	portalMain = "main"
 	portalProd = "production"
+	nameShared = "shared"
 )
 
 func names(views []domainscaler.View) []string {
@@ -97,5 +98,24 @@ func TestStoreDeleteAndUpsertOverwrite(t *testing.T) {
 	}
 	if err := s.Delete(ctx, "missing", kindK8s, "a"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStoreDeleteKindNameAcrossPortals(t *testing.T) {
+	ctx := context.Background()
+	s := NewStore()
+	_ = s.Upsert(ctx, domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: nameShared})
+	_ = s.Upsert(ctx, domainscaler.View{Portal: portalProd, Kind: kindK8s, Name: nameShared})
+	_ = s.Upsert(ctx, domainscaler.View{Portal: portalProd, Kind: kindGcp, Name: nameShared})
+
+	if err := s.DeleteKindName(ctx, kindK8s, nameShared); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.List(ctx, portalMain); len(got) != 0 {
+		t.Fatalf("main after DeleteKindName = %v", names(got))
+	}
+	got, _ := s.List(ctx, portalProd)
+	if len(got) != 1 || got[0].Kind != kindGcp {
+		t.Fatalf("production after DeleteKindName = %v", names(got))
 	}
 }

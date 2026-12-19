@@ -130,6 +130,12 @@ func (r *PortalReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 					metrics.ReadstoreWriterErrors.WithLabelValues("portal", "delete").Inc()
 				}
 			}
+			if r.scalerWriter != nil {
+				if delErr := r.scalerWriter.DeletePortal(ctx, req.Name); delErr != nil {
+					logger.Error(delErr, "failed to delete scaler view from read store", "portal", req.Name)
+					metrics.ReadstoreWriterErrors.WithLabelValues("portal", "delete").Inc()
+				}
+			}
 		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}

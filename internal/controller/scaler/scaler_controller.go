@@ -174,10 +174,8 @@ func (r *Reconciler) writeView(ctx context.Context, view domainscaler.View) (ctr
 	if !enabled {
 		return ctrl.Result{}, nil
 	}
-	if prev, ok := r.lookupProjected(view.Kind, view.Name); ok && prev != view.Portal {
-		if err := r.store.Delete(ctx, prev, view.Kind, view.Name); err != nil {
-			return ctrl.Result{}, err
-		}
+	if err := r.store.DeleteKindName(ctx, view.Kind, view.Name); err != nil {
+		return ctrl.Result{}, fmt.Errorf("clear scaler %s/%s before upsert: %w", view.Kind, view.Name, err)
 	}
 	if err := r.store.Upsert(ctx, view); err != nil {
 		return ctrl.Result{}, err
@@ -269,13 +267,9 @@ func (r *Reconciler) handleDelete(ctx context.Context, kind, name string) error 
 				}
 			}
 		}
-		portal, ok := r.lookupProjected(k, name)
-		if !ok {
-			continue
-		}
-		logger.V(1).Info("scaler deleted, removing from store", "kind", k, "name", name, "portal", portal)
-		if err := r.store.Delete(ctx, portal, k, name); err != nil {
-			return err
+		logger.V(1).Info("scaler deleted, removing from store", "kind", k, "name", name)
+		if err := r.store.DeleteKindName(ctx, k, name); err != nil {
+			return fmt.Errorf("delete scaler %s/%s from store: %w", k, name, err)
 		}
 		r.forgetProjected(k, name)
 	}
@@ -286,13 +280,6 @@ func (r *Reconciler) rememberProjected(kind, name, portal string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.projected[objectRef{Kind: kind, Name: name}] = portal
-}
-
-func (r *Reconciler) lookupProjected(kind, name string) (string, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	portal, ok := r.projected[objectRef{Kind: kind, Name: name}]
-	return portal, ok
 }
 
 func (r *Reconciler) forgetProjected(kind, name string) {

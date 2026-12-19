@@ -244,9 +244,8 @@ func toScalerResult(v domainscaler.View) ScalerResult {
 		Success:            toScalerResources(v.Success),
 		Failed:             toScalerResources(v.Failed),
 		Steps:              toScalerSteps(v.Steps),
-		SuccessCount:       int32(len(v.Success)),
-		FailedCount:        int32(len(v.Failed)),
 	}
+	r.SuccessCount, r.FailedCount = domainscaler.CardCounts(v)
 	if !v.LastTransition.IsZero() {
 		r.LastTransition = v.LastTransition.UTC().Format("2006-01-02T15:04:05Z")
 	}

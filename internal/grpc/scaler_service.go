@@ -101,9 +101,8 @@ func scalerToProto(v domainscaler.View) *scalerv1.Scaler {
 		Success:            resourcesToProto(v.Success),
 		Failed:             resourcesToProto(v.Failed),
 		Steps:              stepsToProto(v.Steps),
-		SuccessCount:       int32(len(v.Success)),
-		FailedCount:        int32(len(v.Failed)),
 	}
+	out.SuccessCount, out.FailedCount = domainscaler.CardCounts(v)
 	if !v.LastTransition.IsZero() {
 		out.LastTransition = timestamppb.New(v.LastTransition)
 	}

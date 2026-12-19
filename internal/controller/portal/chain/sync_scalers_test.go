@@ -126,6 +126,37 @@ func TestFlagOnRefills(t *testing.T) {
 	}
 }
 
+func TestPortalDeletePurgesScalerSlice(t *testing.T) {
+	ctx := context.Background()
+	store := scalerreadstore.NewStore()
+	if err := store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalMain,
+		Kind:   kindK8s,
+		Name:   standaloneK8s,
+	}); err != nil {
+		t.Fatalf("seed store: %v", err)
+	}
+
+	cli := newScalerPortalClient(t)
+	r := portalctrl.NewPortalReconciler(cli, cli.Scheme(), remoteclient.NewCache(), nil)
+	r.SetScalerWriter(store)
+
+	if _, err := r.Reconcile(ctx, ctrl.Request{
+		Namespace: portalNS,
+		Name:      tPortalMain,
+	}); err != nil {
+		t.Fatalf("Portal reconcile: %v", err)
+	}
+
+	views, err := store.List(ctx, tPortalMain)
+	if err != nil {
+		t.Fatalf("List(main): %v", err)
+	}
+	if len(views) != 0 {
+		t.Fatalf("List(main) after Portal delete = %+v, want empty", views)
+	}
+}
+
 func TestRemoteScalerFetchFailureContinuesChain(t *testing.T) {
 	ctx := context.Background()
 	store := scalerreadstore.NewStore()

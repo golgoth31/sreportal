@@ -67,6 +67,9 @@ func Decode(obj *unstructured.Unstructured, now time.Time) (domainscaler.View, e
 		view.InWindow = res.InWindow
 		view.NextTransition = res.NextTransition
 		view.Approximate = res.Approximate
+		if view.PeriodType == "" {
+			view.PeriodType = res.ActiveType
+		}
 	}
 	return view, nil
 }

@@ -89,6 +89,9 @@ func attachChildFailures(children []unstructured.Unstructured, view *domainscale
 			return err
 		}
 		view.Steps[i].Failed = decoded.Failed
+		if n := int32(len(decoded.Failed)); n > view.Steps[i].FailedCount { //nolint:gosec // status row counts fit in int32
+			view.Steps[i].FailedCount = n
+		}
 	}
 	return nil
 }

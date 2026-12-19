@@ -74,7 +74,7 @@ func TestFlowChildIsNotATopLevelCard(t *testing.T) {
 
 	store := scalerreadstore.NewStore()
 	flow := flowScaler()
-	child := flowChild(childApps, flowNightly, stepApps)
+	child := flowChild()
 	r := newTestReconciler(t, store, mainPortal(), flow, child)
 
 	reconcileName(t, r, flowNightly)
@@ -155,6 +155,54 @@ func TestFlagOffSkipsWrite(t *testing.T) {
 	}
 }
 
+func TestDeleteAfterReplacePortalWithoutWatcherUpsert(t *testing.T) {
+	t.Parallel()
+
+	store := scalerreadstore.NewStore()
+	if err := store.ReplacePortal(context.Background(), portalMain, []domainscaler.View{{
+		Portal: portalMain,
+		Kind:   KindK8s,
+		Name:   standaloneK8s,
+	}}); err != nil {
+		t.Fatalf("ReplacePortal: %v", err)
+	}
+
+	obj := k8sScaler(standaloneK8s, nil)
+	r := newTestReconciler(t, store, mainPortal(), obj)
+	if err := r.Delete(context.Background(), obj); err != nil {
+		t.Fatalf("delete scaler: %v", err)
+	}
+	reconcileName(t, r, standaloneK8s)
+	if got := listPortal(t, store, portalMain); len(got) != 0 {
+		t.Errorf("List(main) after refill-then-delete = %+v, want empty", got)
+	}
+}
+
+func TestAnnotationMoveWithoutProjectedMap(t *testing.T) {
+	t.Parallel()
+
+	store := scalerreadstore.NewStore()
+	if err := store.ReplacePortal(context.Background(), portalProd, []domainscaler.View{{
+		Portal: portalProd,
+		Kind:   KindK8s,
+		Name:   standaloneK8s,
+	}}); err != nil {
+		t.Fatalf("ReplacePortal: %v", err)
+	}
+
+	obj := k8sScaler(standaloneK8s, nil)
+	r := newTestReconciler(t, store, mainPortal(), obj)
+	reconcileName(t, r, standaloneK8s)
+
+	if got := listPortal(t, store, portalProd); len(got) != 0 {
+		t.Errorf("List(production) after annotation move = %+v, want empty", got)
+	}
+	views := listPortal(t, store, portalMain)
+	if len(views) != 1 || views[0].Name != standaloneK8s {
+		t.Errorf("List(main) after annotation move = %+v, want %s", views, standaloneK8s)
+	}
+}
+
 func TestDeleteRemovesStoreEntry(t *testing.T) {
 	t.Parallel()
 
@@ -218,13 +266,13 @@ func TestFlowPrefersStatusResourcesAndFillsFailed(t *testing.T) {
 	store := scalerreadstore.NewStore()
 	flow := flowScaler()
 	if err := unstructured.SetNestedSlice(flow.Object, []any{map[string]any{
-		keyName: stepApps, keyKind: KindK8s, "periodType": domainscaler.PeriodDown, "failedCount": int64(1),
+		keyName: stepApps, keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown, "failedCount": int64(1),
 	}}, keyStatus, "resources"); err != nil {
 		t.Fatalf("set status.resources: %v", err)
 	}
-	child := flowChild(childApps, flowNightly, stepApps)
+	child := flowChild()
 	if err := unstructured.SetNestedSlice(child.Object, []any{map[string]any{
-		keyKind: "deployments", keyName: failedAPI, "reason": "conflict",
+		keyKind: "deployments", keyName: failedAPI, keyReason: reasonConflict,
 	}}, keyStatus, "currentPeriod", "failed"); err != nil {
 		t.Fatalf("set child failed: %v", err)
 	}
@@ -240,6 +288,37 @@ func TestFlowPrefersStatusResourcesAndFillsFailed(t *testing.T) {
 	}
 	if len(flowView.Steps[0].Failed) != 1 || flowView.Steps[0].Failed[0].Name != failedAPI {
 		t.Errorf("step Failed = %+v, want child failure api", flowView.Steps[0].Failed)
+	}
+}
+
+func TestAttachChildFailuresRefreshesFailedCount(t *testing.T) {
+	t.Parallel()
+
+	store := scalerreadstore.NewStore()
+	flow := flowScaler()
+	if err := unstructured.SetNestedSlice(flow.Object, []any{map[string]any{
+		keyName: stepApps, keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown,
+	}}, keyStatus, "resources"); err != nil {
+		t.Fatalf("set status.resources: %v", err)
+	}
+	child := flowChild()
+	if err := unstructured.SetNestedSlice(child.Object, []any{map[string]any{
+		keyKind: "deployments", keyName: failedAPI, keyReason: reasonConflict,
+	}}, keyStatus, "currentPeriod", "failed"); err != nil {
+		t.Fatalf("set child failed: %v", err)
+	}
+	r := newTestReconciler(t, store, mainPortal(), flow, child)
+	reconcileName(t, r, flowNightly)
+
+	flowView, ok := findView(listPortal(t, store, portalMain), KindFlow, flowNightly)
+	if !ok {
+		t.Fatal("Flow missing from store")
+	}
+	if len(flowView.Steps) != 1 {
+		t.Fatalf("Steps = %+v, want one step", flowView.Steps)
+	}
+	if flowView.Steps[0].FailedCount != 1 {
+		t.Errorf("FailedCount = %d, want 1 after copying child failure rows", flowView.Steps[0].FailedCount)
 	}
 }
 
@@ -267,7 +346,7 @@ func TestDeleteFlowChildRefreshesParent(t *testing.T) {
 
 	store := scalerreadstore.NewStore()
 	flow := flowScaler()
-	child := flowChild(childApps, flowNightly, stepApps)
+	child := flowChild()
 	r := newTestReconciler(t, store, mainPortal(), flow, child)
 	reconcileName(t, r, flowNightly)
 	reconcileName(t, r, childApps)
@@ -376,13 +455,13 @@ func flowScaler() *unstructured.Unstructured {
 	}}
 }
 
-func flowChild(name, flow, resource string) *unstructured.Unstructured {
-	obj := k8sScaler(name, map[string]string{portalAnnotation: portalProd})
-	obj.SetLabels(map[string]string{"flow": flow, "resource": resource})
+func flowChild() *unstructured.Unstructured {
+	obj := k8sScaler(childApps, map[string]string{portalAnnotation: portalProd})
+	obj.SetLabels(map[string]string{"flow": flowNightly, "resource": stepApps})
 	obj.SetOwnerReferences([]metav1.OwnerReference{{
 		APIVersion: scalerAPI,
 		Kind:       KindFlow,
-		Name:       flow,
+		Name:       flowNightly,
 		UID:        "flow-uid",
 		Controller: new(true),
 	}})

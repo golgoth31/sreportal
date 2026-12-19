@@ -102,6 +102,26 @@ type Reader interface {
 type Writer interface {
 	Upsert(ctx context.Context, view View) error
 	Delete(ctx context.Context, portal, kind, name string) error
+	// DeleteKindName removes kind/name from every portal slice.
+	DeleteKindName(ctx context.Context, kind, name string) error
 	ReplacePortal(ctx context.Context, portal string, views []View) error
 	DeletePortal(ctx context.Context, portal string) error
+}
+
+// CardCounts returns the success and failure counts shown on a scaler card.
+// Flow projections keep those rows on steps, so a Flow sums step counts and
+// uses failure rows when a step count is 0.
+func CardCounts(v View) (success, failed int32) {
+	if v.Kind == "Flow" {
+		for _, step := range v.Steps {
+			success += step.SuccessCount
+			if step.FailedCount > 0 {
+				failed += step.FailedCount
+				continue
+			}
+			failed += int32(len(step.Failed)) //nolint:gosec // status row counts fit in int32
+		}
+		return success, failed
+	}
+	return int32(len(v.Success)), int32(len(v.Failed)) //nolint:gosec // status row counts fit in int32
 }

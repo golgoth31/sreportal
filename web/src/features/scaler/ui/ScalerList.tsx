@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   failingStepCount,
-  formatClock,
+  formatNextChange,
   formatPeriodWindow,
   formatResourceRef,
   scalerClockTimeZone,
@@ -80,7 +80,10 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
   const [open, setOpen] = useState(false);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const state = scalerStateLabel(scaler.periodType);
-  const next = formatClock(scaler.nextTransition, scalerClockTimeZone(scaler));
+  const next = formatNextChange(
+    scaler.nextTransition,
+    scalerClockTimeZone(scaler),
+  );
   const successCount = scalerSuccessCount(scaler);
   const failedCount = scalerFailedCount(scaler);
   const failingSteps = failingStepCount(scaler);
@@ -117,6 +120,12 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                 {next ? (
                   <>
                     {" · "}
+                    {scaler.approximate ? (
+                      <>
+                        <span>approx</span>
+                        {" · "}
+                      </>
+                    ) : null}
                     <span>{next}</span>
                   </>
                 ) : null}
