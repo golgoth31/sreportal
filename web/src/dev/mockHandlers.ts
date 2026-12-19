@@ -4,7 +4,7 @@
  */
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { create, toBinary, type DescMessage, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 
 import {
   FQDNSchema,

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { http } from "msw";
+import { http } from "msw/http";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 

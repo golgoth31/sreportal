@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { http } from "msw";
+import { http } from "msw/http";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect } from "vitest";
 
