@@ -1,0 +1,67 @@
+package grpc_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
+	svcgrpc "github.com/golgoth31/sreportal/internal/grpc"
+	scalerv1 "github.com/golgoth31/sreportal/internal/grpc/gen/sreportal/v1"
+	scalerstore "github.com/golgoth31/sreportal/internal/readstore/scaler"
+)
+
+const (
+	tScalerNightly    = "nightly"
+	tScalerNightwatch = "nightwatch"
+	tScalerOther      = "other"
+	tPortalProduction = "production"
+	tKindK8s          = "K8s"
+)
+
+func TestListScalersFilters(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalMain,
+		Kind:   tKindK8s,
+		Name:   tScalerNightly,
+		Failed: []domainscaler.ResourceResult{{
+			Kind: "deployments", Namespace: "staging", Name: tNameAPI, Detail: "timeout",
+		}},
+	}))
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalMain,
+		Kind:   tKindK8s,
+		Name:   tScalerNightwatch,
+	}))
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: tPortalProduction,
+		Kind:   tKindK8s,
+		Name:   tScalerOther,
+		Failed: []domainscaler.ResourceResult{{
+			Kind: "deployments", Namespace: "prod", Name: tNameAPI, Detail: "timeout",
+		}},
+	}))
+
+	svc := svcgrpc.NewScalerService(store, nil)
+	resp, err := svc.ListScalers(ctx, &scalerv1.ListScalersRequest{
+		Portal:      tPortalMain,
+		FailingOnly: true,
+		Search:      "night",
+	})
+	require.NoError(t, err)
+	require.Len(t, resp.Scalers, 1)
+	require.Equal(t, tScalerNightly, resp.Scalers[0].Name)
+}
+
+func TestListScalersEmptyWhenNoEntries(t *testing.T) {
+	store := scalerstore.NewStore()
+	svc := svcgrpc.NewScalerService(store, nil)
+	resp, err := svc.ListScalers(context.Background(), &scalerv1.ListScalersRequest{
+		Portal: tPortalMain,
+	})
+	require.NoError(t, err)
+	require.Empty(t, resp.Scalers)
+}
