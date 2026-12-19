@@ -117,11 +117,10 @@ export function formatResourceRef(resource: ScalerResource): string {
 /** Empty period timezone is UTC, matching spec 8.4. */
 export function scalerClockTimeZone(scaler: Scaler): string {
   const current = scaler.periods.find(
-    (period) => period.name === scaler.periodName && period.timezone,
+    (period) => period.name === scaler.periodName,
   );
-  if (current?.timezone) return current.timezone;
-  const named = scaler.periods.find((period) => period.timezone);
-  return named?.timezone || "UTC";
+  if (!current) return "UTC";
+  return current.timezone.trim() || "UTC";
 }
 
 /** Format an ISO instant as HH:mm in the given IANA timezone. */
