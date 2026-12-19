@@ -8,7 +8,7 @@ import { devHandlers } from "./mockHandlers";
 export async function startBrowserMocks(): Promise<void> {
   const worker = setupWorker(...devHandlers);
   await worker.start({
-    onUnhandledRequest: "bypass",
+    onUnhandledFrame: "bypass",
     quiet: false,
   });
 }
