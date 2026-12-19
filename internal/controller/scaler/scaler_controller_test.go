@@ -2,6 +2,7 @@ package scaler
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,12 +213,18 @@ func TestRequeueUsesFifteenMinutesWhenNoTransition(t *testing.T) {
 func TestReconcileReturnsTypedConversionError(t *testing.T) {
 	store := scalerreadstore.NewStore()
 	obj := k8sScaler(standaloneK8s, nil)
-	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", "dryRun"); err != nil {
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", keyDryRun); err != nil {
 		t.Fatal(err)
 	}
-	r := newTestReconciler(t, store, obj)
-	if _, err := r.Reconcile(context.Background(), ctrl.Request{Name: standaloneK8s}); err == nil {
+	r := newTestReconciler(t, store, mainPortal(), obj)
+	_, err := r.Reconcile(context.Background(), ctrl.Request{Name: standaloneK8s})
+	if err == nil {
 		t.Fatal("Reconcile: want a conversion error")
+	}
+	for _, want := range []string{keyConvertScalerK8s, keyDryRun} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Reconcile error = %q, want it to contain %q", err, want)
+		}
 	}
 	if got := listPortal(t, store, portalMain); len(got) != 0 {
 		t.Fatalf("stored views after failed decode = %+v, want empty", got)

@@ -69,30 +69,32 @@ func Decode(obj *unstructured.Unstructured, now time.Time) (domainscaler.View, e
 	}
 	typed, convertErr := convertUpstream(obj)
 	var legacyPeriods []domainscaler.PeriodWindow
-	var legacyErr error
+	var scheduleErr error
 	if convertErr != nil {
-		legacyErr = decodeLegacySpec(obj, &view)
-		if legacyErr == nil {
-			return view, convertErr
-		}
+		periodConvertErr := convertErr
+		legacyErr := decodeLegacySpec(obj, &view)
+		legacyPeriods = view.Periods
 
 		// Reconvert without periods to distinguish a schedule-only failure from
 		// an unrelated invalid field, which must still be returned to the caller.
-		legacyPeriods = view.Periods
 		withoutPeriods := obj.DeepCopy()
 		unstructured.RemoveNestedField(withoutPeriods.Object, "spec", "periods")
 		typed, convertErr = convertUpstream(withoutPeriods)
 		if convertErr != nil {
 			return view, convertErr
 		}
+		scheduleErr = legacyErr
+		if scheduleErr == nil {
+			scheduleErr = fmt.Errorf("invalid spec.periods: %w", periodConvertErr)
+		}
 	}
 	ready, mapErr := mapUpstream(typed, &view)
 	if mapErr != nil {
 		return view, mapErr
 	}
-	if legacyErr != nil {
+	if scheduleErr != nil {
 		view.Periods = legacyPeriods
-		view.ScheduleError = legacyErr.Error()
+		view.ScheduleError = scheduleErr.Error()
 	}
 	if obj.GetKind() == KindFlow {
 		decodeLegacyFlowStatus(obj, &view)

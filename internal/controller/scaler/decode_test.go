@@ -55,6 +55,14 @@ const (
 	keyFailedCount         = "failedCount"
 	keySuccessCount        = "successCount"
 	keyPeriodName          = "periodName"
+	keyDryRun              = "dryRun"
+	keyTimezone            = "timezone"
+	keyOnce                = "once"
+	keyReverse             = "reverse"
+	keyGracePeriod         = "gracePeriod"
+	keyComment             = "comment"
+	keyConvertScalerK8s    = "convert scaler K8s"
+	testMutated            = "mutated"
 	stepWeb                = "web"
 )
 
@@ -80,6 +88,17 @@ func setMalformedRecurringDays(t *testing.T, obj *unstructured.Unstructured) {
 	periods, _, _ := unstructured.NestedSlice(obj.Object, keySpec, keyPeriods)
 	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
 	rec["days"] = []any{dayMonday, int64(2)}
+	if err := unstructured.SetNestedSlice(obj.Object, periods, keySpec, keyPeriods); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setRecurringPeriodField(t *testing.T, obj *unstructured.Unstructured, key string, value any) {
+	t.Helper()
+
+	periods, _, _ := unstructured.NestedSlice(obj.Object, keySpec, keyPeriods)
+	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
+	rec[key] = value
 	if err := unstructured.SetNestedSlice(obj.Object, periods, keySpec, keyPeriods); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +246,7 @@ func TestDecodeGcp(t *testing.T) {
 				keyTime: map[string]any{"fixed": map[string]any{
 					keyStartTime: fixedStartTime,
 					keyEndTime:   fixedEndTime,
-					"once":       true,
+					keyOnce:      true,
 				}},
 			}},
 			"resources": map[string]any{"types": []any{"vm-instances"}},
@@ -361,7 +380,7 @@ func TestDecodeFlowWithoutCurrentPeriodUsesSchedule(t *testing.T) {
 				keyType: domainscaler.PeriodDown, keyName: periodNight,
 				keyTime: map[string]any{"recurring": map[string]any{
 					"days": []any{"all"}, keyStartTime: periodStartEvening, keyEndTime: periodEndMorning,
-					"timezone": timezoneEuropeParis,
+					keyTimezone: timezoneEuropeParis,
 				}},
 			}},
 		},
@@ -407,7 +426,7 @@ func TestDecodeInvalidPeriodKeepsView(t *testing.T) {
 	obj := loadFixture(t, "status-current.json")
 	periods, _, _ := unstructured.NestedSlice(obj.Object, "spec", "periods")
 	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
-	rec["timezone"] = "Nowhere/Land"
+	rec[keyTimezone] = "Nowhere/Land"
 	if err := unstructured.SetNestedSlice(obj.Object, periods, "spec", "periods"); err != nil {
 		t.Fatal(err)
 	}
@@ -445,8 +464,8 @@ func TestDecodeDoesNotShareSlicesWithObject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
-	view.ResourceTypes[0] = "mutated"
-	view.Namespaces[0] = "mutated"
+	view.ResourceTypes[0] = testMutated
+	view.Namespaces[0] = testMutated
 
 	types, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "resources", "types")
 	if types[0] != typeDeployments {
@@ -456,7 +475,7 @@ func TestDecodeDoesNotShareSlicesWithObject(t *testing.T) {
 
 func TestDecodeTypedConversionError(t *testing.T) {
 	obj := loadFixture(t, "status-current.json")
-	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", "dryRun"); err != nil {
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", keyDryRun); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Decode(obj, decodeNow); err == nil {
@@ -467,7 +486,7 @@ func TestDecodeTypedConversionError(t *testing.T) {
 func TestDecodeLegacyFlowStatus(t *testing.T) {
 	obj := flowObject(nil)
 	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
-		keyKind: typeDeployments, keyName: stepWeb, "comment": detailScaledToZero,
+		keyKind: typeDeployments, keyName: stepWeb, keyComment: detailScaledToZero,
 	}}, keyStatus, keyCurrentPeriod, "success"); err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +567,7 @@ func TestDecodeMalformedDaysPreservesLegacyFlow(t *testing.T) {
 		keyPeriodName: periodNight, keyReady: domainscaler.ReadyTrue, keySuccessCount: int64(12),
 	}})
 	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
-		keyKind: typeDeployments, keyName: stepWeb, "comment": detailScaledToZero,
+		keyKind: typeDeployments, keyName: stepWeb, keyComment: detailScaledToZero,
 	}}, keyStatus, keyCurrentPeriod, "success"); err != nil {
 		t.Fatal(err)
 	}
@@ -588,7 +607,7 @@ func TestDecodeMalformedDaysPreservesLegacyFlow(t *testing.T) {
 
 func TestDecodeTypedConversionErrorWithMalformedDays(t *testing.T) {
 	obj := loadFixture(t, "status-current.json")
-	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", keySpec, "dryRun"); err != nil {
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", keySpec, keyDryRun); err != nil {
 		t.Fatal(err)
 	}
 	setMalformedRecurringDays(t, obj)
@@ -596,6 +615,11 @@ func TestDecodeTypedConversionErrorWithMalformedDays(t *testing.T) {
 	_, err := Decode(obj, decodeNow)
 	if err == nil {
 		t.Fatal("Decode: want the unrelated dryRun conversion error")
+	}
+	for _, want := range []string{keyConvertScalerK8s, keyDryRun} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Decode error = %q, want it to contain %q", err, want)
+		}
 	}
 }
 
@@ -612,5 +636,227 @@ func TestDecodeLegacyFlowLastTransitionTime(t *testing.T) {
 	want := time.Date(2026, time.December, 19, 18, 0, 0, 0, time.UTC)
 	if !view.LastTransition.Equal(want) {
 		t.Errorf("LastTransition = %v, want RFC3339 value %v", view.LastTransition, want)
+	}
+}
+
+func TestDecodePeriodOnlyConversionErrorsPreserveView(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		mutate      func(*testing.T, *unstructured.Unstructured)
+		wantReason  string
+		wantPeriods int
+	}{
+		{
+			name: "non-string startTime",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				setRecurringPeriodField(t, obj, keyStartTime, int64(1900))
+			},
+			wantReason: keyStartTime, wantPeriods: 1,
+		},
+		{
+			name: "non-string endTime",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				setRecurringPeriodField(t, obj, keyEndTime, int64(700))
+			},
+			wantReason: keyEndTime, wantPeriods: 1,
+		},
+		{
+			name: "non-string timezone",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				setRecurringPeriodField(t, obj, keyTimezone, int64(1))
+			},
+			wantReason: keyTimezone, wantPeriods: 1,
+		},
+		{
+			name: "non-boolean once",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				setRecurringPeriodField(t, obj, keyOnce, "not-a-bool")
+			},
+			wantReason: keyOnce, wantPeriods: 1,
+		},
+		{
+			name: "non-boolean reverse",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				setRecurringPeriodField(t, obj, keyReverse, "not-a-bool")
+			},
+			wantReason: keyReverse, wantPeriods: 1,
+		},
+		{
+			name: "non-string gracePeriod",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				setRecurringPeriodField(t, obj, keyGracePeriod, int64(30))
+			},
+			wantReason: keyGracePeriod, wantPeriods: 1,
+		},
+		{
+			name: "malformed period entry",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				if err := unstructured.SetNestedSlice(obj.Object, []any{"not-a-period"}, keySpec, keyPeriods); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantReason: "period", wantPeriods: 0,
+		},
+		{
+			name: "malformed periods list",
+			mutate: func(t *testing.T, obj *unstructured.Unstructured) {
+				if err := unstructured.SetNestedField(obj.Object, "not-a-list", keySpec, keyPeriods); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantReason: "period", wantPeriods: 0,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := loadFixture(t, "status-with-ready.json")
+			if err := unstructured.SetNestedField(obj.Object, int64(2), keyStatus, "observedGeneration"); err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(t, obj)
+
+			view, err := Decode(obj, decodeNow)
+			if err != nil {
+				t.Fatalf("Decode returned a fatal error for a period-only failure: %v", err)
+			}
+			if !strings.Contains(view.ScheduleError, test.wantReason) {
+				t.Errorf("ScheduleError = %q, want reason containing %q", view.ScheduleError, test.wantReason)
+			}
+			if view.Name != standaloneK8s || len(view.Periods) != test.wantPeriods {
+				t.Errorf("view identity/periods = %s/%d, want %s/%d", view.Name, len(view.Periods), standaloneK8s, test.wantPeriods)
+			}
+			if view.PeriodType != domainscaler.PeriodDown || view.PeriodName != periodNight {
+				t.Errorf("current period = %s/%s, want down/night", view.PeriodType, view.PeriodName)
+			}
+			if len(view.Success) != 1 || len(view.Failed) != 1 || view.Failed[0].Detail != reasonConflict {
+				t.Errorf("status rows = %+v / %+v, want one success and one conflict", view.Success, view.Failed)
+			}
+			wantTransition := time.Date(2026, time.December, 19, 18, 0, 0, 0, time.UTC)
+			if !view.LastTransition.Equal(wantTransition) {
+				t.Errorf("LastTransition = %v, want %v", view.LastTransition, wantTransition)
+			}
+			if view.ObservedGeneration != 2 || !view.Stale {
+				t.Errorf("generations = %d/%d, stale %v; want observed 2 and stale", view.ObservedGeneration, view.Generation, view.Stale)
+			}
+			wantReady := domainscaler.ReadyView{
+				Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed, Message: readySummary,
+			}
+			if view.Ready != wantReady {
+				t.Errorf("Ready = %+v, want %+v", view.Ready, wantReady)
+			}
+			if view.InWindow || !view.NextTransition.IsZero() || view.Approximate {
+				t.Errorf("schedule-derived fields set despite conversion failure: %+v", view)
+			}
+		})
+	}
+}
+
+func TestDecodeCombinedPeriodAndFieldConversionErrorsRemainFatal(t *testing.T) {
+	t.Parallel()
+
+	obj := loadFixture(t, "status-current.json")
+	setRecurringPeriodField(t, obj, keyStartTime, int64(1900))
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", keySpec, keyDryRun); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Decode(obj, decodeNow)
+	if err == nil {
+		t.Fatal("Decode: want the unrelated dryRun conversion error")
+	}
+	for _, want := range []string{keyConvertScalerK8s, keyDryRun} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Decode error = %q, want it to contain %q", err, want)
+		}
+	}
+}
+
+func TestDecodePeriodConversionErrorPreservesLegacyFlow(t *testing.T) {
+	t.Parallel()
+
+	obj := flowObject([]any{map[string]any{
+		keyName: stepApps, keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown,
+		keyPeriodName: periodNight, keyReady: domainscaler.ReadyTrue, keySuccessCount: int64(12),
+	}})
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyKind: typeDeployments, keyName: stepWeb, keyComment: detailScaledToZero,
+	}}, keyStatus, keyCurrentPeriod, "success"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyKind: typeDeployments, keyName: failedAPI, keyReason: reasonConflict,
+	}}, keyStatus, keyCurrentPeriod, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedField(obj.Object, int64(1), keyStatus, "observedGeneration"); err != nil {
+		t.Fatal(err)
+	}
+	unstructured.RemoveNestedField(obj.Object, keyStatus, "conditions")
+	setRecurringPeriodField(t, obj, keyStartTime, int64(2000))
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode returned a fatal error for a Flow period-only failure: %v", err)
+	}
+	if !strings.Contains(view.ScheduleError, keyStartTime) {
+		t.Errorf("ScheduleError = %q, want startTime conversion reason", view.ScheduleError)
+	}
+	if view.ObservedGeneration != 1 || !view.Stale {
+		t.Errorf("generations = %d/%d, stale %v; want observed 1 and stale", view.ObservedGeneration, view.Generation, view.Stale)
+	}
+	if len(view.Success) != 1 || view.Success[0].Detail != detailScaledToZero ||
+		len(view.Failed) != 1 || view.Failed[0].Detail != reasonConflict {
+		t.Errorf("legacy rows = %+v / %+v", view.Success, view.Failed)
+	}
+	if len(view.Steps) != 1 || view.Steps[0].Name != stepApps || view.Steps[0].SuccessCount != 12 {
+		t.Errorf("Steps = %+v, want typed apps resource", view.Steps)
+	}
+	wantReady := domainscaler.ReadyView{Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed}
+	if view.Ready != wantReady {
+		t.Errorf("Ready = %+v, want derived %+v", view.Ready, wantReady)
+	}
+}
+
+func TestDecodeNamespaceSlicesNormalizeAbsentAndEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, field := range []string{"namespaces", "excludeNamespaces"} {
+		for _, test := range []struct {
+			name  string
+			empty bool
+		}{
+			{name: "absent"},
+			{name: "explicit empty", empty: true},
+		} {
+			t.Run(field+"/"+test.name, func(t *testing.T) {
+				t.Parallel()
+
+				obj := loadFixture(t, "status-current.json")
+				if test.empty {
+					if err := unstructured.SetNestedSlice(obj.Object, []any{}, keySpec, keyConfig, field); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					unstructured.RemoveNestedField(obj.Object, keySpec, keyConfig, field)
+				}
+
+				view, err := Decode(obj, decodeNow)
+				if err != nil {
+					t.Fatalf("Decode: %v", err)
+				}
+				got := view.ExcludeNamespaces
+				if field == "namespaces" {
+					got = view.Namespaces
+				}
+				if got != nil {
+					t.Errorf("%s = %#v, want nil for %s", field, got, test.name)
+				}
+			})
+		}
 	}
 }

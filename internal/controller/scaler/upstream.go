@@ -32,6 +32,16 @@ func convertUpstream(obj *unstructured.Unstructured) (runtime.Object, error) {
 	default:
 		return nil, fmt.Errorf("convert scaler: unsupported kind %q", obj.GetKind())
 	}
+	if obj.GetKind() != KindFlow {
+		// The reflection converter omits field paths from type errors. Check this
+		// scalar first so fatal compatibility errors identify the invalid field.
+		spec, _ := input.Object["spec"].(map[string]any)
+		if value, found := spec["dryRun"]; found && value != nil {
+			if _, ok := value.(bool); !ok {
+				return nil, fmt.Errorf("convert scaler %s: spec.dryRun: expected bool, got %T", obj.GetKind(), value)
+			}
+		}
+	}
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(input.Object, out); err != nil {
 		return nil, fmt.Errorf("convert scaler %s: %w", obj.GetKind(), err)
 	}
@@ -71,11 +81,18 @@ func mapUpstream(obj runtime.Object, view *domainscaler.View) (*domainscaler.Rea
 
 func mapK8s(in *v1alpha3.K8s, view *domainscaler.View) *domainscaler.ReadyView {
 	view.DryRun = in.Spec.DryRun
-	view.Namespaces = slices.Clone(in.Spec.Config.Namespaces)
-	view.ExcludeNamespaces = slices.Clone(in.Spec.Config.ExcludeNamespaces)
+	view.Namespaces = cloneNonEmptyStrings(in.Spec.Config.Namespaces)
+	view.ExcludeNamespaces = cloneNonEmptyStrings(in.Spec.Config.ExcludeNamespaces)
 	view.ResourceTypes = resourceTypeStrings(in.Spec.Resources.Types)
 	view.Periods = mapPeriods(in.Spec.Periods)
 	return mapScalerStatus(in.Status, view)
+}
+
+func cloneNonEmptyStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	return slices.Clone(in)
 }
 
 func mapGcp(in *v1alpha3.Gcp, view *domainscaler.View) *domainscaler.ReadyView {

@@ -87,14 +87,14 @@ func TestMapUpstreamGcp(t *testing.T) {
 		keyKind:       KindGcp,
 		keyMetadata:   map[string]any{keyName: stepVMs, keyGeneration: int64(1)},
 		keySpec: map[string]any{
-			"dryRun": true,
+			keyDryRun: true,
 			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodUp,
 				keyTime: map[string]any{"fixed": map[string]any{
 					keyStartTime:  fixedStartTime,
 					keyEndTime:    fixedEndTime,
-					"timezone":    "UTC",
-					"once":        true,
+					keyTimezone:   "UTC",
+					keyOnce:       true,
 					"gracePeriod": "30s",
 					"reverse":     true,
 				}},
@@ -252,5 +252,27 @@ func TestMapUpstreamFlowResourcesPresence(t *testing.T) {
 	}
 	if view.Steps == nil || len(view.Steps) != 0 {
 		t.Fatalf("empty resources steps = %#v, want non-nil empty", view.Steps)
+	}
+}
+
+func TestMapK8sClonesNamespaceSlices(t *testing.T) {
+	t.Parallel()
+
+	in := &v1alpha3.K8s{}
+	in.Spec.Config.Namespaces = []string{namespaceStaging}
+	in.Spec.Config.ExcludeNamespaces = []string{"kube-system"}
+	var view domainscaler.View
+	mapK8s(in, &view)
+
+	if len(view.Namespaces) != 1 || len(view.ExcludeNamespaces) != 1 {
+		t.Fatalf("mapped namespaces = %+v / %+v", view.Namespaces, view.ExcludeNamespaces)
+	}
+	view.Namespaces[0] = testMutated
+	view.ExcludeNamespaces[0] = testMutated
+	if in.Spec.Config.Namespaces[0] != namespaceStaging {
+		t.Errorf("Namespaces aliases typed input: %+v", in.Spec.Config.Namespaces)
+	}
+	if in.Spec.Config.ExcludeNamespaces[0] != "kube-system" {
+		t.Errorf("ExcludeNamespaces aliases typed input: %+v", in.Spec.Config.ExcludeNamespaces)
 	}
 }

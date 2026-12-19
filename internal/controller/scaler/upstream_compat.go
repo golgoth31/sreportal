@@ -31,12 +31,18 @@ func decodeLegacySpec(obj *unstructured.Unstructured, view *domainscaler.View) e
 }
 
 func decodePeriods(obj map[string]any) ([]domainscaler.PeriodWindow, error) {
-	raw, _, _ := unstructured.NestedSlice(obj, "spec", "periods")
+	raw, _, err := unstructured.NestedSlice(obj, "spec", "periods")
+	if err != nil {
+		return nil, fmt.Errorf("invalid periods: %w", err)
+	}
 	periods := make([]domainscaler.PeriodWindow, 0, len(raw))
 	var firstErr error
-	for _, item := range raw {
+	for i, item := range raw {
 		m, ok := item.(map[string]any)
 		if !ok {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("period %d: expected object, got %T", i, item)
+			}
 			continue
 		}
 		w := domainscaler.PeriodWindow{
@@ -54,9 +60,13 @@ func decodePeriods(obj map[string]any) ([]domainscaler.PeriodWindow, error) {
 			if len(days) > 0 {
 				w.Days = days
 			}
-			fillWindow(&w, rec)
+			if err := fillWindow(&w, rec); err != nil && firstErr == nil {
+				firstErr = fmt.Errorf("period %q: %w", w.Name, err)
+			}
 		} else if fixed, ok := timeSpec["fixed"].(map[string]any); ok {
-			fillWindow(&w, fixed)
+			if err := fillWindow(&w, fixed); err != nil && firstErr == nil {
+				firstErr = fmt.Errorf("period %q: %w", w.Name, err)
+			}
 		}
 		periods = append(periods, w)
 	}
@@ -66,14 +76,55 @@ func decodePeriods(obj map[string]any) ([]domainscaler.PeriodWindow, error) {
 	return periods, firstErr
 }
 
-// fillWindow copies the fields shared by recurring and fixed periods.
-func fillWindow(w *domainscaler.PeriodWindow, m map[string]any) {
-	w.Start = str(m, "startTime")
-	w.End = str(m, "endTime")
-	w.Timezone = str(m, "timezone")
-	w.GracePeriod = str(m, "gracePeriod")
-	w.Once, _ = m["once"].(bool)
-	w.Reverse, _ = m["reverse"].(bool)
+// fillWindow tolerantly copies the fields shared by recurring and fixed
+// periods and returns the first field type error.
+func fillWindow(w *domainscaler.PeriodWindow, m map[string]any) error {
+	var firstErr error
+	for _, field := range []struct {
+		key  string
+		dest *string
+	}{
+		{key: "startTime", dest: &w.Start},
+		{key: "endTime", dest: &w.End},
+		{key: "timezone", dest: &w.Timezone},
+		{key: "gracePeriod", dest: &w.GracePeriod},
+	} {
+		*field.dest = ""
+		raw, found := m[field.key]
+		if !found || raw == nil {
+			continue
+		}
+		value, ok := raw.(string)
+		if !ok {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("invalid %s: expected string, got %T", field.key, raw)
+			}
+			continue
+		}
+		*field.dest = value
+	}
+	for _, field := range []struct {
+		key  string
+		dest *bool
+	}{
+		{key: "once", dest: &w.Once},
+		{key: "reverse", dest: &w.Reverse},
+	} {
+		*field.dest = false
+		raw, found := m[field.key]
+		if !found || raw == nil {
+			continue
+		}
+		value, ok := raw.(bool)
+		if !ok {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("invalid %s: expected bool, got %T", field.key, raw)
+			}
+			continue
+		}
+		*field.dest = value
+	}
+	return firstErr
 }
 
 // decodeLegacyFlowStatus preserves current-period fields that are not
