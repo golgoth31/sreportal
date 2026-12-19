@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.38.2](https://github.com/golgoth31/sreportal/compare/v1.38.1...v1.38.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update go-deps ([#393](https://github.com/golgoth31/sreportal/issues/393)) ([6e56ad2](https://github.com/golgoth31/sreportal/commit/6e56ad2d7af285cfd6800cdd86214d3b7eab44b0))
+* **deps:** update go-deps ([#398](https://github.com/golgoth31/sreportal/issues/398)) ([aae6b7d](https://github.com/golgoth31/sreportal/commit/aae6b7d50c03ecfed748a1e0e96a26651c874733))
+* **deps:** update web-deps ([#395](https://github.com/golgoth31/sreportal/issues/395)) ([b44e7fc](https://github.com/golgoth31/sreportal/commit/b44e7fc6aafe357d13e884551fbe349bd6a1424b))
+
 ## [1.38.1](https://github.com/golgoth31/sreportal/compare/v1.38.0...v1.38.1) (2026-10-29)
 
 
