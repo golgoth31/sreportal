@@ -61,6 +61,8 @@ type CRDWatcher struct {
 	// Discovery is polled for the served kinds.
 	Discovery discovery.DiscoveryInterface
 	// Setup registers controllers for kinds. It must be idempotent per kind.
+	// The watcher calls it with one kind at a time and retries a kind whose
+	// setup failed at the next tick; a failure never stops the manager.
 	Setup func(kinds []string) error
 	// Interval is the polling period. Zero means one minute.
 	Interval time.Duration
@@ -86,17 +88,22 @@ func (w *CRDWatcher) Start(ctx context.Context) error {
 				loggedMissing = true
 			}
 		default:
+			// Each kind is set up on its own, so one failure neither stops
+			// the others nor the manager: a failed kind is retried at the
+			// next tick.
 			var added []string
 			for _, k := range kinds {
-				if !slices.Contains(setUp, k) {
-					added = append(added, k)
+				if slices.Contains(setUp, k) {
+					continue
 				}
+				if err := w.Setup([]string{k}); err != nil {
+					logger.Warn("failed to set up scaler controller, retrying", "kind", k, "error", err.Error(), "retryIn", interval.String())
+					continue
+				}
+				setUp = append(setUp, k)
+				added = append(added, k)
 			}
 			if len(added) > 0 {
-				if err := w.Setup(added); err != nil {
-					return fmt.Errorf("set up scaler controllers for %v: %w", added, err)
-				}
-				setUp = append(setUp, added...)
 				logger.Info("scaler controllers set up", "kinds", added)
 			}
 			if len(setUp) == len(watchedKinds) {

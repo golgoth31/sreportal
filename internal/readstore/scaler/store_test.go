@@ -255,3 +255,36 @@ func TestStoreSyncState(t *testing.T) {
 		t.Fatalf("SyncState after DeletePortal = %+v, want zero", got)
 	}
 }
+
+// A write decided from a stale Portal read must not bring back a bucket that
+// DeletePortal purged; ReplacePortal, run by the Portal chain when the
+// feature is on again, reopens it.
+func TestStoreDeletePortalClosesBucketUntilReplace(t *testing.T) {
+	ctx := context.Background()
+	s := NewStore()
+	a := domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: "a"}
+	_ = s.Upsert(ctx, a)
+	_ = s.DeletePortal(ctx, portalMain)
+
+	if err := s.Move(ctx, a, []string{portalMain, portalProd}); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	if err := s.Upsert(ctx, a); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if got, _ := s.List(ctx, portalMain); len(got) != 0 {
+		t.Fatalf("purged bucket = %+v, want empty", got)
+	}
+
+	// Other portals stay open.
+	_ = s.Upsert(ctx, domainscaler.View{Portal: portalProd, Kind: kindK8s, Name: "b"})
+	if got, _ := s.List(ctx, portalProd); len(got) != 1 {
+		t.Fatalf("open bucket = %+v, want one card", got)
+	}
+
+	_ = s.ReplacePortal(ctx, portalMain, nil)
+	_ = s.Upsert(ctx, a)
+	if got, _ := s.List(ctx, portalMain); len(got) != 1 {
+		t.Fatalf("bucket after ReplacePortal = %+v, want reopened", got)
+	}
+}

@@ -190,6 +190,10 @@ type SyncState struct {
 	LastSynced time.Time
 	// Error explains why the last refresh failed. Empty when it succeeded.
 	Error string
+	// Remote is true when the bucket mirrors a remote portal, false when it
+	// holds local cards. A portal that switches between local and remote
+	// purges a bucket of the other kind when its first refresh fails.
+	Remote bool
 }
 
 // Reader reads scaler views from the projection.
@@ -205,11 +209,13 @@ type Reader interface {
 // portal; each bucket holds at most one view per kind/name.
 type Writer interface {
 	// Upsert stores a copy of view in the bucket of view.Portal. It rejects
-	// a view with an empty Portal, Kind or Name.
+	// a view with an empty Portal, Kind or Name. It does nothing when
+	// view.Portal was purged by DeletePortal and not refilled since.
 	Upsert(ctx context.Context, view View) error
 	// Move atomically removes view's kind/name from each bucket in
 	// clearFrom (except view.Portal) and upserts view. It rejects the same
-	// views as Upsert.
+	// views as Upsert, and skips the upsert into a purged portal as Upsert
+	// does.
 	Move(ctx context.Context, view View, clearFrom []string) error
 	// DeleteKindName removes kind/name from each bucket in portals. Other
 	// buckets are left untouched.
@@ -217,9 +223,11 @@ type Writer interface {
 	// ReplacePortal replaces portal's bucket with copies of views. Each
 	// view's Portal is rewritten to portal; when two views share a
 	// kind/name the last one wins. An empty slice deletes the bucket. The
-	// sync state of the portal is kept.
+	// sync state of the portal is kept. It reopens a portal purged by
+	// DeletePortal.
 	ReplacePortal(ctx context.Context, portal string, views []View) error
-	// DeletePortal removes portal's bucket and its sync state.
+	// DeletePortal removes portal's bucket and its sync state, and closes
+	// the portal to Upsert and Move until ReplacePortal refills it.
 	DeletePortal(ctx context.Context, portal string) error
 	// RecordSync stores the refresh state of portal's bucket.
 	RecordSync(ctx context.Context, portal string, s SyncState) error

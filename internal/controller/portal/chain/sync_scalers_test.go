@@ -167,6 +167,10 @@ func TestRemoteScalerFetchFailureContinuesChain(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
+	// The seeded bucket mirrors the remote, from an earlier sync.
+	if err := store.RecordSync(ctx, remotePortalName, domainscaler.SyncState{Remote: true}); err != nil {
+		t.Fatalf("seed sync state: %v", err)
+	}
 
 	portal := &sreportalv1alpha1.Portal{
 		Name:      remotePortalName,
@@ -200,6 +204,9 @@ func TestRemoteScalerFetchFailureContinuesChain(t *testing.T) {
 	}
 	if len(views) != 1 || views[0].Name != keptRemoteScaler {
 		t.Fatalf("List(%s) = %+v, want previous slice kept", remotePortalName, views)
+	}
+	if state, _ := store.SyncState(ctx, remotePortalName); state.Error == "" {
+		t.Errorf("sync state = %+v, want the unreachable remote reported", state)
 	}
 
 	got := &sreportalv1alpha1.Portal{}

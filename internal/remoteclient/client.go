@@ -590,7 +590,8 @@ var ErrScalersUnsupported = errors.New("remote portal does not serve scalers")
 
 // FetchScalers fetches the scaler list of a remote portal via the
 // ScalerService Connect API. portalName selects the remote portal's bucket;
-// the list is empty when the cloudScaler feature is disabled there.
+// an empty portalName selects the remote main portal, as FetchFQDNs does.
+// The list is empty when the cloudScaler feature is disabled there.
 //
 // Errors that a retry cannot fix (connect codes Unimplemented, NotFound,
 // PermissionDenied, Unauthenticated, InvalidArgument) are returned at once.
@@ -626,7 +627,17 @@ func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) (
 }
 
 func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string) ([]domainscaler.View, error) {
-	scalerClient := sreportalv1connect.NewScalerServiceClient(c.newConnectClient(baseURL))
+	conn := c.newConnectClient(baseURL)
+	if portalName == "" {
+		// The scaler store has no bucket for an empty name: read the
+		// remote main portal's bucket.
+		name, err := remoteMainPortal(ctx, sreportalv1connect.NewPortalServiceClient(conn))
+		if err != nil {
+			return nil, err
+		}
+		portalName = name
+	}
+	scalerClient := sreportalv1connect.NewScalerServiceClient(conn)
 
 	resp, err := scalerClient.ListScalers(ctx, &sreportalv1.ListScalersRequest{
 		Portal: portalName,
@@ -645,6 +656,20 @@ func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string)
 		views = append(views, scalerFromProto(in))
 	}
 	return views, nil
+}
+
+// remoteMainPortal returns the name of the remote main portal.
+func remoteMainPortal(ctx context.Context, portalClient sreportalv1connect.PortalServiceClient) (string, error) {
+	resp, err := portalClient.ListPortals(ctx, &sreportalv1.ListPortalsRequest{})
+	if err != nil {
+		return "", fmt.Errorf("list remote portals to find the main portal: %w", err)
+	}
+	for _, p := range resp.Portals {
+		if p.Main {
+			return p.Name, nil
+		}
+	}
+	return "", connect.NewError(connect.CodeNotFound, "remote sreportal has no main portal")
 }
 
 // scalerFromProto maps a remote card. Derived fields (failing, card counts,

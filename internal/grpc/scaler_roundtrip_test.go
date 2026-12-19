@@ -158,3 +158,41 @@ func TestListScalersFailingAndSyncFields(t *testing.T) {
 	require.Nil(t, resp.LastSynced)
 	require.Empty(t, resp.SyncError)
 }
+
+type mainPortals struct {
+	sreportalv1connect.UnimplementedPortalServiceHandler
+	portals []*scalerv1.Portal
+}
+
+func (m mainPortals) ListPortals(context.Context, *scalerv1.ListPortalsRequest) (*scalerv1.ListPortalsResponse, error) {
+	return &scalerv1.ListPortalsResponse{Portals: m.portals}, nil
+}
+
+func TestFetchScalersEmptyPortalReadsRemoteMainPortal(t *testing.T) {
+	ctx := context.Background()
+	store := scalerstore.NewStore()
+	require.NoError(t, store.ReplacePortal(ctx, "primary", []domainscaler.View{
+		{Portal: "primary", Kind: tKindK8s, Name: tScalerNightly},
+	}))
+
+	url := serveScalers(t, func(srv *connect.Server) {
+		sreportalv1connect.RegisterScalerServiceHandler(srv, svcgrpc.NewScalerService(store, nil))
+		sreportalv1connect.RegisterPortalServiceHandler(srv, mainPortals{portals: []*scalerv1.Portal{
+			{Name: "team-a"}, {Name: "primary", Main: true},
+		}})
+	})
+	got, err := remoteclient.NewClient(remoteclient.WithRetryAttempts(1)).FetchScalers(ctx, url, "")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, tScalerNightly, got[0].Name)
+}
+
+func TestFetchScalersEmptyPortalWithoutRemoteMainFails(t *testing.T) {
+	url := serveScalers(t, func(srv *connect.Server) {
+		sreportalv1connect.RegisterScalerServiceHandler(srv, svcgrpc.NewScalerService(scalerstore.NewStore(), nil))
+		sreportalv1connect.RegisterPortalServiceHandler(srv, mainPortals{portals: []*scalerv1.Portal{{Name: "team-a"}}})
+	})
+	_, err := remoteclient.NewClient(remoteclient.WithRetryAttempts(1)).FetchScalers(context.Background(), url, "")
+	require.Error(t, err)
+	require.False(t, errors.Is(err, remoteclient.ErrScalersUnsupported))
+}

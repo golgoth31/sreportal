@@ -317,8 +317,8 @@ func TestRefillLocalNoMatchRecordsCRDMessage(t *testing.T) {
 	if state.Error != "kubecloudscaler CRDs are not installed" {
 		t.Errorf("sync error = %q", state.Error)
 	}
-	if res.Data.RequeueAfter != 0 {
-		t.Errorf("RequeueAfter = %s, want none: the CRD watcher picks up new CRDs", res.Data.RequeueAfter)
+	if res.Data.RequeueAfter != chain.DefaultRemoteSyncInterval {
+		t.Errorf("RequeueAfter = %s, want %s: installing the CRDs triggers no Portal reconcile", res.Data.RequeueAfter, chain.DefaultRemoteSyncInterval)
 	}
 	if c := storedCondition(t, cli, tPortalMain); c == nil || c.Reason != "CRDsNotInstalled" {
 		t.Errorf("condition = %+v, want CRDsNotInstalled", c)

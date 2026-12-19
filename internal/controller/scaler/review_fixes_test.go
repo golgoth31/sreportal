@@ -25,6 +25,8 @@ import (
 
 const (
 	resK8s         = "k8s"
+	resGcps        = "gcps"
+	resFlows       = "flows"
 	portalRemote   = "remote-eu"
 	portalDisabled = "disabled"
 	portalMissing  = "typo"
@@ -320,7 +322,7 @@ func TestServedKinds(t *testing.T) {
 
 	disco.Resources = []*metav1.APIResourceList{{
 		GroupVersion: scalerAPI,
-		APIResources: []metav1.APIResource{{Name: "flows"}, {Name: resK8s}, {Name: resK8s + "/status"}},
+		APIResources: []metav1.APIResource{{Name: resFlows}, {Name: resK8s}, {Name: resK8s + "/status"}},
 	}}
 	kinds, err := ServedKinds(disco)
 	if err != nil || !slices.Equal(kinds, []string{KindK8s, KindFlow}) {
@@ -359,7 +361,7 @@ func TestCRDWatcherSetsUpKindsAsTheyAppear(t *testing.T) {
 			disco.Resources = []*metav1.APIResourceList{{GroupVersion: scalerAPI, APIResources: []metav1.APIResource{{Name: resK8s}}}}
 		default:
 			disco.Resources = []*metav1.APIResourceList{{GroupVersion: scalerAPI, APIResources: []metav1.APIResource{
-				{Name: resK8s}, {Name: "gcps"}, {Name: "flows"},
+				{Name: resK8s}, {Name: resGcps}, {Name: resFlows},
 			}}}
 		}
 		return false, nil, nil
@@ -384,8 +386,8 @@ func TestCRDWatcherSetsUpKindsAsTheyAppear(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 2 || !slices.Equal(got[0], []string{KindK8s}) || !slices.Equal(got[1], []string{KindGcp, KindFlow}) {
-		t.Errorf("Setup calls = %v, want [[K8s] [Gcp Flow]]", got)
+	if len(got) != 3 || !slices.Equal(got[0], []string{KindK8s}) || !slices.Equal(got[1], []string{KindGcp}) || !slices.Equal(got[2], []string{KindFlow}) {
+		t.Errorf("Setup calls = %v, want [[K8s] [Gcp] [Flow]]", got)
 	}
 }
 
@@ -400,11 +402,92 @@ func TestCRDWatcherStopsOnContextAndSetupError(t *testing.T) {
 		t.Errorf("Start on cancelled ctx = %v, want nil", err)
 	}
 
+}
+
+// A Setup failure must not stop the manager: the watcher retries the failed
+// kind at the next tick and keeps setting up the others.
+func TestCRDWatcherRetriesFailedSetup(t *testing.T) {
+	t.Parallel()
+
 	served := kubefake.NewClientset().Discovery().(*fake.FakeDiscovery)
-	served.Resources = []*metav1.APIResourceList{{GroupVersion: scalerAPI, APIResources: []metav1.APIResource{{Name: resK8s}}}}
-	w = &CRDWatcher{Discovery: served, Setup: func([]string) error { return errors.New("boom") }}
-	if err := w.Start(context.Background()); err == nil {
-		t.Error("Setup error swallowed")
+	served.Resources = []*metav1.APIResourceList{{GroupVersion: scalerAPI, APIResources: []metav1.APIResource{
+		{Name: resK8s}, {Name: resGcps}, {Name: resFlows},
+	}}}
+	var (
+		mu       sync.Mutex
+		gcpTries int
+		done     []string
+	)
+	w := &CRDWatcher{
+		Discovery: served,
+		Interval:  time.Millisecond,
+		Setup: func(kinds []string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if slices.Contains(kinds, KindGcp) {
+				gcpTries++
+				if gcpTries < 3 {
+					return errors.New("boom")
+				}
+			}
+			done = append(done, kinds...)
+			return nil
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := w.Start(ctx); err != nil {
+		t.Fatalf("Start = %v, want nil: a Setup error must not stop the manager", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("watcher did not return once every kind was set up")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if gcpTries != 3 || !slices.Equal(done, []string{KindK8s, KindFlow, KindGcp}) {
+		t.Errorf("gcp tries = %d, set up = %v; want 3 and [K8s Flow Gcp]", gcpTries, done)
+	}
+}
+
+// Deleting a Flow re-projects its children as standalone cards; the
+// reconcile must requeue so their schedule state is re-evaluated.
+func TestDeleteFlowRequeuesReprojectedChildren(t *testing.T) {
+	t.Parallel()
+
+	store := scalerreadstore.NewStore()
+	flow := flowScaler()
+	child := flowChild()
+	r := newTestReconciler(t, store, mainPortal(), localPortal(portalProd, true), flow, child)
+	reconcileName(t, r, flowNightly)
+	reconcileName(t, r, childApps)
+
+	if err := r.Delete(context.Background(), flow); err != nil {
+		t.Fatalf("delete flow: %v", err)
+	}
+	res, err := r.Reconcile(context.Background(), ctrlRequest(flowNightly))
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if !containsView(listPortal(t, store, portalProd), KindK8s, childApps) {
+		t.Fatal("child not projected as a standalone card after its Flow was deleted")
+	}
+	if res.RequeueAfter != requeueHorizon {
+		t.Errorf("RequeueAfter = %s, want %s from the re-projected child", res.RequeueAfter, requeueHorizon)
+	}
+}
+
+func TestMinResult(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ a, b, want time.Duration }{
+		{0, 0, 0}, {0, time.Minute, time.Minute}, {time.Minute, 0, time.Minute},
+		{time.Minute, time.Hour, time.Minute}, {time.Hour, time.Minute, time.Minute},
+	}
+	for _, c := range cases {
+		got := minResult(ctrl.Result{RequeueAfter: c.a}, ctrl.Result{RequeueAfter: c.b})
+		if got.RequeueAfter != c.want {
+			t.Errorf("minResult(%s, %s) = %s, want %s", c.a, c.b, got.RequeueAfter, c.want)
+		}
 	}
 }
 

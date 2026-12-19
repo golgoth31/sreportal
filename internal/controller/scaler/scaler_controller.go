@@ -91,7 +91,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	obj, err := r.getWatched(ctx, req.Name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
-			return ctrl.Result{}, r.handleDelete(ctx, "", req.Name)
+			return r.handleDelete(ctx, "", req.Name)
 		}
 		return ctrl.Result{}, err
 	}
@@ -102,7 +102,7 @@ func (r *Reconciler) reconcileKind(ctx context.Context, kind, name string) (ctrl
 	obj := newUnstructured(kind)
 	if err := r.reader.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
 		if apierrors.IsNotFound(err) {
-			return ctrl.Result{}, r.handleDelete(ctx, kind, name)
+			return r.handleDelete(ctx, kind, name)
 		}
 		return ctrl.Result{}, fmt.Errorf("get %s %s: %w", kind, name, err)
 	}
@@ -161,23 +161,32 @@ func (k *kindReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 
 func (r *Reconciler) projectObject(ctx context.Context, obj *unstructured.Unstructured) (ctrl.Result, error) {
 	ref := objectRef{Kind: obj.GetKind(), Name: obj.GetName()}
+	// oldRes is the requeue of the old Flow, re-projected without obj: its
+	// schedule needs re-evaluating as much as obj's.
+	var oldRes ctrl.Result
 	if parent, ok := FlowParentName(obj); ok {
 		if old, had := r.lookupChildParent(ref); had && old != parent {
-			if _, err := r.projectFlowNamed(ctx, old, nil); err != nil {
+			res, err := r.projectFlowNamed(ctx, old, nil)
+			if err != nil {
 				return ctrl.Result{}, err
 			}
+			oldRes = res
 		}
 		r.rememberChild(ref, parent)
-		return r.projectFlowNamed(ctx, parent, obj)
+		res, err := r.projectFlowNamed(ctx, parent, obj)
+		return minResult(oldRes, res), err
 	}
 	if old, had := r.lookupChildParent(ref); had {
 		// The object is no longer a Flow child: drop it from the old Flow.
 		r.forgetChild(ref)
-		if _, err := r.projectFlowNamed(ctx, old, nil); err != nil {
+		res, err := r.projectFlowNamed(ctx, old, nil)
+		if err != nil {
 			return ctrl.Result{}, err
 		}
+		oldRes = res
 	}
-	return r.projectStandalone(ctx, obj)
+	res, err := r.projectStandalone(ctx, obj)
+	return minResult(oldRes, res), err
 }
 
 func (r *Reconciler) projectStandalone(ctx context.Context, obj *unstructured.Unstructured) (ctrl.Result, error) {
@@ -364,8 +373,9 @@ func (r *Reconciler) getWatched(ctx context.Context, name string) (*unstructured
 // local portal buckets. The card is removed first; then, for a Flow child,
 // its parent Flow is re-projected without the child, and, for a Flow, its
 // remembered children are re-projected (as standalone cards when they still
-// exist).
-func (r *Reconciler) handleDelete(ctx context.Context, kind, name string) error {
+// exist). It returns the earliest requeue of the re-projected cards, so
+// their schedule state is re-evaluated in time.
+func (r *Reconciler) handleDelete(ctx context.Context, kind, name string) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 	kinds := watchedKinds
 	if kind != "" {
@@ -373,29 +383,46 @@ func (r *Reconciler) handleDelete(ctx context.Context, kind, name string) error 
 	}
 	local, _, err := r.localPortals(ctx)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
+	var out ctrl.Result
 	for _, k := range kinds {
 		logger.V(1).Info("scaler deleted, removing from store", "kind", k, "name", name)
 		if err := r.store.DeleteKindName(ctx, k, name, local); err != nil {
-			return fmt.Errorf("delete scaler %s/%s from store: %w", k, name, err)
+			return ctrl.Result{}, fmt.Errorf("delete scaler %s/%s from store: %w", k, name, err)
 		}
 		ref := objectRef{Kind: k, Name: name}
 		if parent, ok := r.lookupChildParent(ref); ok {
 			r.forgetChild(ref)
-			if _, err := r.projectFlowNamed(ctx, parent, nil); err != nil {
-				return err
+			res, err := r.projectFlowNamed(ctx, parent, nil)
+			if err != nil {
+				return ctrl.Result{}, err
 			}
+			out = minResult(out, res)
 		}
 		if k == KindFlow {
 			for _, child := range r.takeChildrenOf(name) {
-				if _, err := r.reconcileKind(ctx, child.Kind, child.Name); err != nil {
-					return err
+				res, err := r.reconcileKind(ctx, child.Kind, child.Name)
+				if err != nil {
+					return ctrl.Result{}, err
 				}
+				out = minResult(out, res)
 			}
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// minResult merges two results: it keeps the earliest non-zero RequeueAfter.
+func minResult(a, b ctrl.Result) ctrl.Result {
+	switch {
+	case a.RequeueAfter <= 0:
+		return b
+	case b.RequeueAfter <= 0 || a.RequeueAfter < b.RequeueAfter:
+		return a
+	default:
+		return b
+	}
 }
 
 func (r *Reconciler) rememberChild(ref objectRef, parent string) {

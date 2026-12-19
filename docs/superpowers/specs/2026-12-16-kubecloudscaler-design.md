@@ -230,7 +230,7 @@ One reconciler, cluster-scoped, unstructured:
 - GVKs: `kubecloudscaler.cloud/v1alpha3`, kinds `K8s`, `Gcp`, `Flow`.
 - RBAC: `get`, `list`, `watch` on the CRD plurals (`k8s`, `gcps`, `flows` — copy `spec.names.plural` from the installed CRDs). No write verbs. No secret access.
 
-Discovery checks `k8s`, `gcps`, and `flows` one by one. A group/version that is not served (NotFound) means "not installed"; any other discovery error is logged and retried, never read as absence. A manager runnable (`CRDWatcher`) polls every minute and registers the watch for each kind as soon as it is served, then stops once all three are watched. Installing kubecloudscaler after the portal needs no restart. Until a kind is served, the portal records the sync error "kubecloudscaler CRDs are not installed" and the list is empty.
+Discovery checks `k8s`, `gcps`, and `flows` one by one. A group/version that is not served (NotFound) means "not installed"; any other discovery error is logged and retried, never read as absence. A manager runnable (`CRDWatcher`) polls every minute and registers the watch for each kind as soon as it is served, then stops once all three are watched. A kind whose controller setup fails is logged and retried at the next poll; the failure never stops the manager. Installing kubecloudscaler after the portal needs no restart. Until a kind is served, the portal records the sync error "kubecloudscaler CRDs are not installed" and the list is empty.
 
 The watcher reads through the manager cache, whose informers its own watches already run. The portal-chain refill keeps direct LISTs.
 
@@ -243,7 +243,7 @@ Do not decode or store `spec.config.authSecret`.
 - A child whose Flow does not exist is shown as a standalone card (logged at V(1)) until the Flow is projected. A child that loses its ownerRef and label becomes its own card.
 - Steps are matched to children by the `resource` label, else the object name.
 - Standalone `K8s` and `Gcp` use their own annotation.
-- Deleting an object removes its read-store entry. Deleting a Flow removes the Flow entry and re-projects its remaining children.
+- Deleting an object removes its read-store entry. Deleting a Flow removes the Flow entry and re-projects its remaining children. The reconcile requeues at the earliest boundary of the re-projected children, so their state does not freeze.
 
 The reconciler checks `IsCloudScalerEnabled` the same way the release controller checks its flag. It lists Portal objects and treats those without `spec.remote` as local. It only ever writes local portal buckets; remote buckets belong to the portal-chain handler.
 
@@ -304,16 +304,18 @@ The handler reads the store only. It does not touch the API server.
 
 MCP, behind the existing `--enable-mcp` flag: one tool `list_scalers` on a server mounted at `/mcp/scalers`. Same arguments as the RPC; `portal` defaults to `main`. It checks the portal's `cloudScaler` flag like the RPC. No write tool.
 
-The store keeps a sync state per portal (`lastSynced`, `error`). `SyncScalersHandler` runs on every portal reconcile, just before `UpdateStatus`, so a scaler failure never stops DNS or status work. It sets a `ScalersSynced` portal condition:
+The store keeps a sync state per portal (`lastSynced`, `error`, and whether the bucket mirrors a remote portal). `SyncScalersHandler` runs on every portal reconcile, just before `UpdateStatus`, so a scaler failure never stops DNS or status work. It sets a `ScalersSynced` portal condition:
 
 | Situation | status | reason | effect |
 |---|---|---|---|
 | Local refill or remote fetch succeeded | True | `ScalersSynced` | bucket replaced, `lastSynced` set |
-| CRDs not served | False | `CRDsNotInstalled` | bucket empty, logged at V(1) |
+| CRDs not served | False | `CRDsNotInstalled` | bucket empty, logged at V(1), requeue after `DefaultRemoteSyncInterval` (installing the CRDs triggers no Portal reconcile) |
+| Some local objects cannot be decoded or joined | False | `ScalersPartiallySynced` | bucket replaced without them, `lastSynced` set, skips listed in the sync error, requeue after `DefaultRemoteSyncInterval` |
+| Remote health check, client build, or FQDN fetch failed | False | `RemoteUnreachable` | previous remote bucket kept (a bucket still holding local cards is purged), sync error recorded |
 | Remote advertises `cloudScaler=false`, or answers `Unimplemented` | False | `RemoteUnsupported` | bucket purged, no metric, no retry |
 | Any other remote or refill failure | False | `ScalersSyncFailed` | previous bucket kept, sync error recorded, metric bumped, requeue after `DefaultRemoteSyncInterval` |
 
-Remote portals: the handler reuses the remote client built earlier in the chain and calls the remote `ListScalers`. No shadow CR. `FetchScalers` does not retry `Unimplemented`, `NotFound`, `PermissionDenied`, `Unauthenticated`, or `InvalidArgument`. Feature off: purge the portal's bucket. If the remote health check or FQDN fetch fails, the chain stops before this handler, so `last_synced` goes stale while the portal shows `Ready=False`.
+Remote portals: the handler reuses the remote client built earlier in the chain and calls the remote `ListScalers`. No shadow CR. `FetchScalers` does not retry `Unimplemented`, `NotFound`, `PermissionDenied`, `Unauthenticated`, or `InvalidArgument`. An empty `spec.remote.portal` reads the remote main portal's bucket: `FetchScalers` resolves its name through the remote `ListPortals`. Feature off: purge the portal's bucket, and close it in the store so a scaler reconcile racing the purge cannot add a card back until the next refill. If the remote health check, client build, or FQDN fetch fails, the chain stops before this handler; those handlers record the `RemoteUnreachable` outcome themselves, so the page shows the sync error while the portal shows `Ready=False`.
 
 ### 8.6 Page
 

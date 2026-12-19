@@ -43,7 +43,9 @@ const (
 
 	reasonScalersSynced     = "ScalersSynced"
 	reasonScalersSyncFailed = "ScalersSyncFailed"
+	reasonScalersPartial    = "ScalersPartiallySynced"
 	reasonRemoteUnsupported = "RemoteUnsupported"
+	reasonRemoteUnreachable = "RemoteUnreachable"
 	reasonCRDsNotInstalled  = "CRDsNotInstalled"
 
 	msgCRDsNotInstalled = "kubecloudscaler CRDs are not installed"
@@ -79,6 +81,21 @@ type syncOutcome struct {
 	err     error
 	reason  string
 	message string
+	// replaced is true when the bucket now holds the data of the portal's
+	// current mode (local or remote), also when it was purged.
+	replaced bool
+	// refreshed is true when the bucket was refilled, also when err reports
+	// objects left out of it.
+	refreshed bool
+}
+
+// requeueReasons are the failures retried after DefaultRemoteSyncInterval.
+// CRDsNotInstalled is among them: installing kubecloudscaler later sets up
+// the scaler controllers but triggers no Portal reconcile.
+var requeueReasons = map[string]bool{
+	reasonScalersSyncFailed: true,
+	reasonScalersPartial:    true,
+	reasonCRDsNotInstalled:  true,
 }
 
 // Handle implements reconciler.Handler.
@@ -103,7 +120,41 @@ func (h *SyncScalersHandler) Handle(ctx context.Context, rc *reconciler.Reconcil
 	if portal.Spec.Remote != nil {
 		out = h.syncRemote(ctx, rc, writer)
 	} else {
-		out = h.refillLocal(ctx, portal, writer)
+		prev, err := h.previousState(ctx, writer, portal.Name)
+		if err != nil {
+			return err
+		}
+		out = h.refillLocal(ctx, portal, writer, prev)
+	}
+	return h.record(ctx, rc, writer, out)
+}
+
+// recordScalerRemoteFailure records, for a remote portal whose remote could
+// not be reached, that its scaler list was not refreshed. The handlers that
+// stop the chain on such a failure call it, since SyncScalersHandler then
+// never runs. A bucket still holding local cards, from before the portal
+// became remote, is purged so they are not shown as the remote's data.
+func recordScalerRemoteFailure(ctx context.Context, c client.Client, rc *reconciler.ReconcileContext[*sreportalv1alpha1.Portal, ChainData], cause error) error {
+	writer := rc.Data.ScalerWriter
+	portal := rc.Resource
+	if writer == nil || portal.Spec.Remote == nil || !portal.Spec.Features.IsCloudScalerEnabled() {
+		return nil
+	}
+	h := NewSyncScalersHandler(c)
+	prev, err := h.previousState(ctx, writer, portal.Name)
+	if err != nil {
+		return err
+	}
+	out := syncOutcome{
+		err:     cause,
+		reason:  reasonRemoteUnreachable,
+		message: "Remote portal unreachable, scaler list not refreshed: " + cause.Error(),
+	}
+	if !prev.Remote {
+		if err := writer.ReplacePortal(ctx, portal.Name, nil); err != nil {
+			return fmt.Errorf("purge local scaler list of remote portal %s: %w", portal.Name, err)
+		}
+		out.replaced = true
 	}
 	return h.record(ctx, rc, writer, out)
 }
@@ -119,18 +170,24 @@ func (h *SyncScalersHandler) record(ctx context.Context, rc *reconciler.Reconcil
 	cond := metav1.Condition{Type: conditionTypeScalersSynced, LastTransitionTime: metav1.Now()}
 	state := prev
 	if out.err == nil {
-		state = domainscaler.SyncState{LastSynced: h.now()}
+		state = domainscaler.SyncState{LastSynced: h.now(), Remote: prev.Remote}
 		cond.Status = metav1.ConditionTrue
 		cond.Reason = reasonScalersSynced
 		cond.Message = "Scaler list synced"
 	} else {
 		state.Error = out.err.Error()
+		if out.refreshed {
+			state.LastSynced = h.now()
+		}
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = out.reason
 		cond.Message = out.message
-		if out.reason == reasonScalersSyncFailed {
+		if requeueReasons[out.reason] {
 			rc.Data.RequestRequeue(DefaultRemoteSyncInterval)
 		}
+	}
+	if out.replaced {
+		state.Remote = portal.Spec.Remote != nil
 	}
 	if err := writer.RecordSync(ctx, portal.Name, state); err != nil {
 		return fmt.Errorf("record scaler sync for portal %s: %w", portal.Name, err)
@@ -189,7 +246,7 @@ func (h *SyncScalersHandler) syncRemote(ctx context.Context, rc *reconciler.Reco
 			return syncOutcome{err: purgeErr, reason: reasonScalersSyncFailed, message: "Failed to purge scaler list: " + purgeErr.Error()}
 		}
 		remoteLog.V(1).Info("remote portal does not serve scalers", "name", portal.Name, "url", remote.URL, "reason", err.Error())
-		return syncOutcome{err: err, reason: reasonRemoteUnsupported, message: "Remote portal does not serve scalers: " + err.Error()}
+		return syncOutcome{err: err, reason: reasonRemoteUnsupported, message: "Remote portal does not serve scalers: " + err.Error(), replaced: true}
 	}
 
 	if f := rc.Data.FetchResult; f != nil && f.RemoteFeatures != nil && !f.RemoteFeatures.CloudScaler {
@@ -213,36 +270,61 @@ func (h *SyncScalersHandler) syncRemote(ctx context.Context, rc *reconciler.Reco
 	if err := writer.ReplacePortal(ctx, portal.Name, views); err != nil {
 		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to store remote scaler list: " + err.Error()}
 	}
-	return syncOutcome{}
+	return syncOutcome{replaced: true, refreshed: true}
 }
 
-func (h *SyncScalersHandler) refillLocal(ctx context.Context, portal *sreportalv1alpha1.Portal, writer domainscaler.Writer) syncOutcome {
+// refillLocal replaces the bucket with the local cards annotated for
+// portal. prev is the bucket's sync state before this refill.
+func (h *SyncScalersHandler) refillLocal(ctx context.Context, portal *sreportalv1alpha1.Portal, writer domainscaler.Writer, prev domainscaler.SyncState) syncOutcome {
 	logger := log.FromContext(ctx).WithName("sync-scalers")
-	views, err := h.localViews(ctx, portal.Name)
+	views, skipped, err := h.localViews(ctx, portal.Name)
 	if errors.Is(err, errCRDsNotInstalled) {
 		logger.V(1).Info("kubecloudscaler CRDs are not installed; scaler list left empty", "portal", portal.Name)
 		if replErr := writer.ReplacePortal(ctx, portal.Name, nil); replErr != nil {
 			return syncOutcome{err: replErr, reason: reasonScalersSyncFailed, message: "Failed to purge scaler list: " + replErr.Error()}
 		}
-		return syncOutcome{err: err, reason: reasonCRDsNotInstalled, message: msgCRDsNotInstalled}
+		return syncOutcome{err: err, reason: reasonCRDsNotInstalled, message: msgCRDsNotInstalled, replaced: true}
 	}
 	if err != nil {
+		out := syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to list kubecloudscaler objects: " + err.Error()}
+		if prev.Remote {
+			// The bucket still mirrors the remote portal this portal was:
+			// drop it rather than show it as local data.
+			if replErr := writer.ReplacePortal(ctx, portal.Name, nil); replErr != nil {
+				logger.Error(replErr, "failed to purge the remote scaler list of a local portal", "portal", portal.Name)
+				return out
+			}
+			out.replaced = true
+		}
 		logger.Error(err, "failed to refill scaler list; keeping the previous list", "portal", portal.Name)
-		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to list kubecloudscaler objects: " + err.Error()}
+		return out
 	}
 	if err := writer.ReplacePortal(ctx, portal.Name, views); err != nil {
 		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to store scaler list: " + err.Error()}
 	}
-	return syncOutcome{}
+	if len(skipped) > 0 {
+		joined := errors.Join(skipped...)
+		return syncOutcome{
+			err:       joined,
+			reason:    reasonScalersPartial,
+			message:   fmt.Sprintf("Skipped %d kubecloudscaler object(s) that could not be read: %s", len(skipped), joined.Error()),
+			replaced:  true,
+			refreshed: true,
+		}
+	}
+	return syncOutcome{replaced: true, refreshed: true}
 }
 
 // localViews decodes every local kubecloudscaler card annotated for portal.
 // Flow children join their Flow; a child whose Flow does not exist is a
-// standalone card, as in the scaler reconciler.
-func (h *SyncScalersHandler) localViews(ctx context.Context, portal string) ([]domainscaler.View, error) {
+// standalone card, as in the scaler reconciler. An object that cannot be
+// decoded, or a Flow whose steps cannot be joined, is left out and reported
+// in skipped, so one bad object does not block the refill of the others.
+func (h *SyncScalersHandler) localViews(ctx context.Context, portal string) (views []domainscaler.View, skipped []error, err error) {
+	logger := log.FromContext(ctx).WithName("sync-scalers")
 	listed, err := h.listScalerObjects(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	flows := make(map[string]bool, len(listed[scalerctrl.KindFlow]))
@@ -251,8 +333,12 @@ func (h *SyncScalersHandler) localViews(ctx context.Context, portal string) ([]d
 	}
 
 	now := h.now()
-	views := make([]domainscaler.View, 0)
+	views = make([]domainscaler.View, 0)
 	childObjects := append(append([]unstructured.Unstructured{}, listed[scalerctrl.KindK8s]...), listed[scalerctrl.KindGcp]...)
+	skip := func(err error) {
+		logger.Warn("skipping kubecloudscaler object", "portal", portal, "error", err.Error())
+		skipped = append(skipped, err)
+	}
 	for _, kind := range scalerKinds {
 		for i := range listed[kind] {
 			obj := &listed[kind][i]
@@ -264,19 +350,21 @@ func (h *SyncScalersHandler) localViews(ctx context.Context, portal string) ([]d
 			}
 			view, err := scalerctrl.Decode(obj, now)
 			if err != nil {
-				return nil, fmt.Errorf("decode %s %s: %w", obj.GetKind(), obj.GetName(), err)
+				skip(fmt.Errorf("decode %s %s: %w", obj.GetKind(), obj.GetName(), err))
+				continue
 			}
 			view.Portal = portal
 			if view.Kind == scalerctrl.KindFlow {
 				children := scalerctrl.FlowChildren(childObjects, obj.GetName())
 				if err := scalerctrl.JoinFlowSteps(children, &view, now); err != nil {
-					return nil, fmt.Errorf("join Flow %s steps: %w", obj.GetName(), err)
+					skip(fmt.Errorf("join Flow %s steps: %w", obj.GetName(), err))
+					continue
 				}
 			}
 			views = append(views, view)
 		}
 	}
-	return views, nil
+	return views, skipped, nil
 }
 
 // listScalerObjects lists every watched kind. A kind the cluster does not

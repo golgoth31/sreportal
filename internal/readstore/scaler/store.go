@@ -21,6 +21,10 @@ type Store struct {
 	mu      sync.RWMutex
 	portals map[string]map[viewKey]domainscaler.View
 	syncs   map[string]domainscaler.SyncState
+	// closed holds the portals purged by DeletePortal. Upsert and Move skip
+	// them until ReplacePortal refills them, so a write decided from a stale
+	// Portal read cannot bring a purged bucket back.
+	closed map[string]bool
 }
 
 var (
@@ -33,6 +37,7 @@ func NewStore() *Store {
 	return &Store{
 		portals: make(map[string]map[viewKey]domainscaler.View),
 		syncs:   make(map[string]domainscaler.SyncState),
+		closed:  make(map[string]bool),
 	}
 }
 
@@ -71,6 +76,9 @@ func (s *Store) Move(_ context.Context, view domainscaler.View, clearFrom []stri
 }
 
 func (s *Store) upsertLocked(view domainscaler.View) {
+	if s.closed[view.Portal] {
+		return
+	}
 	bucket, ok := s.portals[view.Portal]
 	if !ok {
 		bucket = make(map[viewKey]domainscaler.View)
@@ -104,6 +112,7 @@ func (s *Store) deleteLocked(portal, kind, name string) {
 func (s *Store) ReplacePortal(_ context.Context, portal string, views []domainscaler.View) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.closed, portal)
 	if len(views) == 0 {
 		delete(s.portals, portal)
 		return nil
@@ -124,6 +133,7 @@ func (s *Store) DeletePortal(_ context.Context, portal string) error {
 	defer s.mu.Unlock()
 	delete(s.portals, portal)
 	delete(s.syncs, portal)
+	s.closed[portal] = true
 	return nil
 }
 
