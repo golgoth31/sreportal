@@ -15,6 +15,7 @@ import {
   formatClock,
   formatPeriodWindow,
   formatResourceRef,
+  scalerClockTimeZone,
   scalerFailedCount,
   scalerStateLabel,
   scalerSuccessCount,
@@ -79,7 +80,7 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
   const [open, setOpen] = useState(false);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const state = scalerStateLabel(scaler.periodType);
-  const next = formatClock(scaler.nextTransition);
+  const next = formatClock(scaler.nextTransition, scalerClockTimeZone(scaler));
   const successCount = scalerSuccessCount(scaler);
   const failedCount = scalerFailedCount(scaler);
   const failingSteps = failingStepCount(scaler);

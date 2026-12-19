@@ -114,13 +114,37 @@ export function formatResourceRef(resource: ScalerResource): string {
   return resource.name;
 }
 
-export function formatClock(iso: string): string {
+/** Empty period timezone is UTC, matching spec 8.4. */
+export function scalerClockTimeZone(scaler: Scaler): string {
+  const current = scaler.periods.find(
+    (period) => period.name === scaler.periodName && period.timezone,
+  );
+  if (current?.timezone) return current.timezone;
+  const named = scaler.periods.find((period) => period.timezone);
+  return named?.timezone || "UTC";
+}
+
+/** Format an ISO instant as HH:mm in the given IANA timezone. */
+export function formatClock(iso: string, timeZone = "UTC"): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
+  const zone = timeZone.trim() || "UTC";
+  try {
+    return date.toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: zone,
+    });
+  } catch {
+    return date.toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "UTC",
+    });
+  }
 }
 
 export function formatPeriodWindow(period: ScalerPeriod): string {

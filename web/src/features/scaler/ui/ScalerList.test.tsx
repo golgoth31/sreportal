@@ -27,7 +27,21 @@ const nightlyDownscale: Scaler = {
   excludeNamespaces: [],
   projectId: "",
   region: "",
-  periods: [],
+  periods: [
+    {
+      name: "night",
+      type: "down",
+      timezone: "Europe/Paris",
+      recurring: true,
+      days: ["all"],
+      start: "19:00",
+      end: "07:00",
+      once: false,
+      reverse: false,
+      gracePeriod: "",
+      approximate: false,
+    },
+  ],
   success: [],
   failed: [
     {
