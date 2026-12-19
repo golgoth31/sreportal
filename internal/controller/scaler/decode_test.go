@@ -1,0 +1,425 @@
+package scaler
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
+)
+
+// decodeNow is 23:00 in Europe/Paris, inside the 19:00-07:00 fixture window.
+const (
+	periodNight            = "night"
+	keyName                = "name"
+	keyType                = "type"
+	keyStatus              = "status"
+	keyKind                = "kind"
+	keyAPIVersion          = "apiVersion"
+	keyMetadata            = "metadata"
+	keySpec                = "spec"
+	keyPeriods             = "periods"
+	stepVMs                = "vms"
+	scalerAPI              = "kubecloudscaler.cloud/v1alpha3"
+	failedAPI              = "api"
+	reasonConflict         = "conflict"
+	keyGeneration          = "generation"
+	keyTime                = "time"
+	keyStartTime           = "startTime"
+	keyEndTime             = "endTime"
+	reasonChildrenNotReady = "ChildrenNotReady"
+	keyPeriodType          = "periodType"
+	typeDeployments        = "deployments"
+	readyUnknown           = "Unknown"
+	keyReason              = "reason"
+)
+
+var decodeNow = time.Date(2026, time.December, 19, 22, 0, 0, 0, time.UTC)
+
+func loadFixture(t *testing.T, name string) *unstructured.Unstructured {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	obj := &unstructured.Unstructured{}
+	if err := obj.UnmarshalJSON(data); err != nil {
+		t.Fatalf("unmarshal fixture %s: %v", name, err)
+	}
+	return obj
+}
+
+func TestDecodeCurrentStatus(t *testing.T) {
+	t.Parallel()
+
+	view, err := Decode(loadFixture(t, "status-current.json"), decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	if view.Portal != "" {
+		t.Errorf("Portal = %q, want empty", view.Portal)
+	}
+	if view.Kind != KindK8s || view.Name != "nightly-downscale" {
+		t.Errorf("identity = %s/%s", view.Kind, view.Name)
+	}
+	if view.UID != "6b1f0a52-6e5c-4d0e-9a55-3a1f2c9d7e10" {
+		t.Errorf("UID = %q", view.UID)
+	}
+	want := domainscaler.ReadyView{Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed}
+	if view.Ready != want {
+		t.Errorf("Ready = %+v, want %+v", view.Ready, want)
+	}
+	if len(view.Failed) != 1 {
+		t.Fatalf("Failed = %+v", view.Failed)
+	}
+	if view.Failed[0].Namespace != "" {
+		t.Errorf("failed namespace = %q, want empty", view.Failed[0].Namespace)
+	}
+	if view.Failed[0].Name != failedAPI || view.Failed[0].Detail != reasonConflict {
+		t.Errorf("failed row = %+v", view.Failed[0])
+	}
+	if view.Stale {
+		t.Error("Stale = true, want false when observedGeneration is absent")
+	}
+	if !view.DryRun {
+		t.Error("DryRun = false, want true")
+	}
+	if got := fmt.Sprintf("%+v", view); strings.Contains(got, "super-secret-credentials") {
+		t.Errorf("view leaks authSecret: %s", got)
+	}
+}
+
+func TestDecodeReadyStatus(t *testing.T) {
+	t.Parallel()
+
+	view, err := Decode(loadFixture(t, "status-with-ready.json"), decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	want := domainscaler.ReadyView{
+		Status:  domainscaler.ReadyFalse,
+		Reason:  domainscaler.ReasonScalingFailed,
+		Message: "1 succeeded, 1 failed",
+	}
+	if view.Ready != want {
+		t.Errorf("Ready = %+v, want %+v", view.Ready, want)
+	}
+	if len(view.Failed) != 1 || view.Failed[0].Namespace != "staging" {
+		t.Errorf("Failed = %+v, want namespace staging", view.Failed)
+	}
+	if len(view.Success) != 1 || view.Success[0].Namespace != "staging" || view.Success[0].Detail != "scaled to 0" {
+		t.Errorf("Success = %+v", view.Success)
+	}
+	if view.Stale {
+		t.Error("Stale = true, want false")
+	}
+	if view.Generation != 3 || view.ObservedGeneration != 3 {
+		t.Errorf("generations = %d/%d", view.Generation, view.ObservedGeneration)
+	}
+	wantTransition := time.Date(2026, time.December, 19, 18, 0, 0, 0, time.UTC)
+	if !view.LastTransition.Equal(wantTransition) {
+		t.Errorf("LastTransition = %v, want %v", view.LastTransition, wantTransition)
+	}
+}
+
+func TestDecodeSpecSummaryAndSchedule(t *testing.T) {
+	t.Parallel()
+
+	view, err := Decode(loadFixture(t, "status-current.json"), decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	if view.PeriodType != domainscaler.PeriodDown || view.PeriodName != periodNight {
+		t.Errorf("period = %s/%s", view.PeriodType, view.PeriodName)
+	}
+	if got := fmt.Sprint(view.ResourceTypes); got != "[deployments statefulsets]" {
+		t.Errorf("ResourceTypes = %s", got)
+	}
+	if got := fmt.Sprint(view.Namespaces); got != "[staging dev]" {
+		t.Errorf("Namespaces = %s", got)
+	}
+	if got := fmt.Sprint(view.ExcludeNamespaces); got != "[kube-system]" {
+		t.Errorf("ExcludeNamespaces = %s", got)
+	}
+	if len(view.Periods) != 1 {
+		t.Fatalf("Periods = %+v", view.Periods)
+	}
+	p := view.Periods[0]
+	if !p.Recurring || p.Type != domainscaler.PeriodDown || p.Name != periodNight || p.Timezone != "Europe/Paris" ||
+		p.Start != "19:00" || p.End != "07:00" || fmt.Sprint(p.Days) != "[all]" {
+		t.Errorf("period window = %+v", p)
+	}
+	if !view.InWindow {
+		t.Error("InWindow = false, want true")
+	}
+	wantNext := time.Date(2026, time.December, 20, 6, 0, 0, 0, time.UTC)
+	if !view.NextTransition.Equal(wantNext) {
+		t.Errorf("NextTransition = %v, want %v", view.NextTransition, wantNext)
+	}
+}
+
+func TestDecodeStale(t *testing.T) {
+	t.Parallel()
+
+	obj := loadFixture(t, "status-with-ready.json")
+	if err := unstructured.SetNestedField(obj.Object, int64(2), "status", "observedGeneration"); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if !view.Stale {
+		t.Error("Stale = false, want true when observedGeneration < generation")
+	}
+}
+
+func TestDecodeGcp(t *testing.T) {
+	t.Parallel()
+
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindGcp,
+		keyMetadata:   map[string]any{keyName: stepVMs, keyGeneration: int64(1)},
+		keySpec: map[string]any{
+			keyPeriods: []any{map[string]any{
+				keyType: domainscaler.PeriodUp,
+				keyTime: map[string]any{"fixed": map[string]any{
+					keyStartTime: "2026-12-19 00:00:00",
+					keyEndTime:   "2026-12-20 00:00:00",
+					"once":       true,
+				}},
+			}},
+			"resources": map[string]any{"types": []any{"vm-instances"}},
+			"config": map[string]any{
+				"projectId":  "proj-1",
+				"region":     "europe-west1",
+				"authSecret": "gcp-secret",
+			},
+		},
+		keyStatus: map[string]any{
+			"currentPeriod": map[string]any{keyType: domainscaler.PeriodNoAction},
+		},
+	}}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if view.ProjectID != "proj-1" || view.Region != "europe-west1" {
+		t.Errorf("project/region = %s/%s", view.ProjectID, view.Region)
+	}
+	if len(view.Periods) != 1 || view.Periods[0].Recurring || !view.Periods[0].Once {
+		t.Errorf("Periods = %+v", view.Periods)
+	}
+	if !view.Approximate {
+		t.Error("Approximate = false, want true for once")
+	}
+	wantReady := domainscaler.ReadyView{Status: domainscaler.ReadyTrue, Reason: domainscaler.ReasonNoAction}
+	if view.Ready != wantReady {
+		t.Errorf("Ready = %+v, want %+v", view.Ready, wantReady)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", view), "gcp-secret") {
+		t.Error("view leaks authSecret")
+	}
+}
+
+func flowObject(resources any) *unstructured.Unstructured {
+	status := map[string]any{
+		"currentPeriod": map[string]any{keyType: domainscaler.PeriodDown, keyName: periodNight},
+		"conditions": []any{map[string]any{
+			"type": "Ready", "status": readyUnknown, "reason": reasonChildrenNotReady,
+		}},
+	}
+	if resources != nil {
+		status["resources"] = resources
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindFlow,
+		keyMetadata:   map[string]any{keyName: "full-env", keyGeneration: int64(2)},
+		keySpec: map[string]any{
+			keyPeriods: []any{map[string]any{
+				keyType: domainscaler.PeriodDown, keyName: periodNight,
+				keyTime: map[string]any{"recurring": map[string]any{
+					"days": []any{"mon", "tue"}, keyStartTime: "20:00", keyEndTime: "23:00",
+				}},
+			}},
+		},
+		keyStatus: status,
+	}}
+}
+
+func TestDecodeFlowSteps(t *testing.T) {
+	t.Parallel()
+
+	view, err := Decode(flowObject([]any{
+		map[string]any{
+			"name": "apps", keyKind: "K8s", keyPeriodType: domainscaler.PeriodDown, "periodName": "night",
+			"ready": "True", "successCount": int64(12),
+		},
+		map[string]any{
+			keyName: stepVMs, keyKind: "Gcp", "ready": "False", "failedCount": int64(1),
+		},
+	}), decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	if view.DryRun {
+		t.Error("Flow DryRun = true, want false")
+	}
+	want := []domainscaler.Step{
+		{Name: "apps", Kind: "K8s", PeriodType: domainscaler.PeriodDown, PeriodName: "night", Ready: "True", SuccessCount: 12},
+		{Name: "vms", Kind: "Gcp", Ready: "False", FailedCount: 1},
+	}
+	if len(view.Steps) != len(want) {
+		t.Fatalf("Steps = %+v", view.Steps)
+	}
+	for i := range want {
+		got := view.Steps[i]
+		if got.Name != want[i].Name || got.Kind != want[i].Kind || got.PeriodType != want[i].PeriodType ||
+			got.PeriodName != want[i].PeriodName || got.Ready != want[i].Ready ||
+			got.SuccessCount != want[i].SuccessCount || got.FailedCount != want[i].FailedCount {
+			t.Errorf("Steps[%d] = %+v, want %+v", i, got, want[i])
+		}
+	}
+	if view.Ready.Status != readyUnknown || view.Ready.Reason != reasonChildrenNotReady {
+		t.Errorf("Ready = %+v", view.Ready)
+	}
+}
+
+func TestDecodeFlowStepsAbsentVersusEmpty(t *testing.T) {
+	t.Parallel()
+
+	absent, err := Decode(flowObject(nil), decodeNow)
+	if err != nil {
+		t.Fatalf("Decode absent: %v", err)
+	}
+	if absent.Steps != nil {
+		t.Errorf("Steps with absent status.resources = %#v, want nil", absent.Steps)
+	}
+
+	empty, err := Decode(flowObject([]any{}), decodeNow)
+	if err != nil {
+		t.Fatalf("Decode empty: %v", err)
+	}
+	if empty.Steps == nil || len(empty.Steps) != 0 {
+		t.Errorf("Steps with empty status.resources = %#v, want empty non-nil", empty.Steps)
+	}
+}
+
+func TestDecodeFlowWithoutCurrentPeriodUsesSchedule(t *testing.T) {
+	t.Parallel()
+
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindFlow,
+		keyMetadata:   map[string]any{keyName: "full-env", keyGeneration: int64(1)},
+		keySpec: map[string]any{
+			keyPeriods: []any{map[string]any{
+				keyType: domainscaler.PeriodDown, keyName: periodNight,
+				keyTime: map[string]any{"recurring": map[string]any{
+					"days": []any{"all"}, keyStartTime: "19:00", keyEndTime: "07:00",
+					"timezone": "Europe/Paris",
+				}},
+			}},
+		},
+		keyStatus: map[string]any{
+			"conditions": []any{map[string]any{
+				"type": "Ready", "status": readyUnknown, "reason": reasonChildrenNotReady,
+			}},
+		},
+	}}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if view.PeriodType != domainscaler.PeriodDown {
+		t.Errorf("PeriodType = %q, want %q from the active schedule", view.PeriodType, domainscaler.PeriodDown)
+	}
+	if !view.InWindow {
+		t.Error("InWindow = false, want true")
+	}
+}
+
+func TestDecodePrefersStatusPeriodType(t *testing.T) {
+	t.Parallel()
+
+	obj := loadFixture(t, "status-current.json")
+	if err := unstructured.SetNestedField(obj.Object, domainscaler.PeriodUp, "status", "currentPeriod", "type"); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if view.PeriodType != domainscaler.PeriodUp {
+		t.Errorf("PeriodType = %q, want status %q", view.PeriodType, domainscaler.PeriodUp)
+	}
+}
+
+func TestDecodeInvalidPeriodKeepsView(t *testing.T) {
+	t.Parallel()
+
+	obj := loadFixture(t, "status-current.json")
+	periods, _, _ := unstructured.NestedSlice(obj.Object, "spec", "periods")
+	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
+	rec["timezone"] = "Nowhere/Land"
+	if err := unstructured.SetNestedSlice(obj.Object, periods, "spec", "periods"); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if view.Name != "nightly-downscale" || len(view.Periods) != 1 {
+		t.Errorf("view = %+v", view)
+	}
+	if !view.NextTransition.IsZero() || view.InWindow {
+		t.Errorf("schedule fields set despite invalid period: %+v", view)
+	}
+}
+
+func TestDecodeRejectsBadObjects(t *testing.T) {
+	t.Parallel()
+
+	if _, err := Decode(nil, decodeNow); err == nil {
+		t.Error("nil object: want error")
+	}
+	obj := loadFixture(t, "status-current.json")
+	obj.SetKind("Deployment")
+	if _, err := Decode(obj, decodeNow); err == nil {
+		t.Error("unsupported kind: want error")
+	}
+}
+
+func TestDecodeDoesNotShareSlicesWithObject(t *testing.T) {
+	t.Parallel()
+
+	obj := loadFixture(t, "status-current.json")
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	view.ResourceTypes[0] = "mutated"
+	view.Namespaces[0] = "mutated"
+
+	types, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "resources", "types")
+	if types[0] != typeDeployments {
+		t.Errorf("object mutated through view: %v", types)
+	}
+}

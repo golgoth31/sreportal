@@ -1,0 +1,52 @@
+{
+  "apiVersion": "kubecloudscaler.cloud/v1alpha3",
+  "kind": "K8s",
+  "metadata": {
+    "name": "nightly-downscale",
+    "uid": "6b1f0a52-6e5c-4d0e-9a55-3a1f2c9d7e10",
+    "generation": 3,
+    "annotations": {
+      "sreportal.io/portal": "main"
+    }
+  },
+  "spec": {
+    "dryRun": true,
+    "periods": [
+      {
+        "type": "down",
+        "name": "night",
+        "time": {
+          "recurring": {
+            "days": ["all"],
+            "startTime": "19:00",
+            "endTime": "07:00",
+            "timezone": "Europe/Paris"
+          }
+        }
+      }
+    ],
+    "resources": {
+      "types": ["deployments", "statefulsets"]
+    },
+    "config": {
+      "namespaces": ["staging", "dev"],
+      "excludeNamespaces": ["kube-system"],
+      "authSecret": "super-secret-credentials",
+      "restoreOnDelete": true
+    }
+  },
+  "status": {
+    "comments": "1 failed",
+    "currentPeriod": {
+      "type": "down",
+      "name": "night",
+      "specSHA": "abc123",
+      "success": [
+        {"kind": "deployments", "name": "web", "comment": "scaled to 0"}
+      ],
+      "failed": [
+        {"kind": "deployments", "name": "api", "reason": "conflict"}
+      ]
+    }
+  }
+}

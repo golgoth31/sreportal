@@ -2,6 +2,7 @@ import {
   ActivityIcon,
   AlertTriangleIcon,
   BarChart3Icon,
+  CalendarClockIcon,
   ChevronsLeftIcon,
   ChevronsRightIcon,
   ContainerIcon,
@@ -45,6 +46,7 @@ export function PortalSidebar({ portalName, portals }: PortalSidebarProps) {
   const showAlerts = currentPortal?.features.alerts === true;
   const showStatusPage = currentPortal?.features.statusPage !== false;
   const showImageInventory = currentPortal?.features.imageInventory === true;
+  const showCloudScaler = currentPortal?.features.cloudScaler === true;
 
   const itemLayout = collapsed ? "justify-center px-2" : "gap-3 px-3";
   const sectionPadding = collapsed ? "px-2" : "px-3";
@@ -143,6 +145,8 @@ export function PortalSidebar({ portalName, portals }: PortalSidebarProps) {
           })}
         {showImageInventory &&
           renderItem(`${basePath}/images`, "Images", ContainerIcon)}
+        {showCloudScaler &&
+          renderItem(`${basePath}/scalers`, "Scalers", CalendarClockIcon)}
       </nav>
       <div
         className={cn(

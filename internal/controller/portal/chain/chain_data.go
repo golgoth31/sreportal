@@ -20,6 +20,7 @@ import (
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
 	domainnetpol "github.com/golgoth31/sreportal/internal/domain/netpol"
 	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/remoteclient"
 )
 
@@ -32,6 +33,7 @@ type ChainData struct {
 	FQDNWriter      domaindns.FQDNWriter
 	ReleaseWriter   domainrelease.ReleaseWriter
 	FlowGraphWriter domainnetpol.FlowGraphWriter
+	ScalerWriter    domainscaler.Writer
 
 	// Runtime state (populated by handlers during the chain)
 	RemoteClient *remoteclient.Client

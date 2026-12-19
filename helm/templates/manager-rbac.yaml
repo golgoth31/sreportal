@@ -81,6 +81,16 @@ rules:
   - list
   - watch
 - apiGroups:
+  - kubecloudscaler.cloud
+  resources:
+  - flows
+  - gcps
+  - k8s
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
   - networking.gke.io
   resources:
   - fqdnnetworkpolicies

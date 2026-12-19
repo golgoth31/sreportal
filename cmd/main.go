@@ -35,6 +35,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -75,6 +76,7 @@ import (
 	portalchain "github.com/golgoth31/sreportal/internal/controller/portal/chain"
 	portalfeatures "github.com/golgoth31/sreportal/internal/controller/portal/features"
 	releasectrl "github.com/golgoth31/sreportal/internal/controller/release"
+	scalerctrl "github.com/golgoth31/sreportal/internal/controller/scaler"
 	sourcectrl "github.com/golgoth31/sreportal/internal/controller/source"
 	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/mcp"
@@ -88,6 +90,7 @@ import (
 	netpolreadstore "github.com/golgoth31/sreportal/internal/readstore/netpol"
 	portalreadstore "github.com/golgoth31/sreportal/internal/readstore/portal"
 	releasereadstore "github.com/golgoth31/sreportal/internal/readstore/release"
+	scalerreadstore "github.com/golgoth31/sreportal/internal/readstore/scaler"
 	readstoresource "github.com/golgoth31/sreportal/internal/readstore/source"
 	"github.com/golgoth31/sreportal/internal/registry"
 	releaseservice "github.com/golgoth31/sreportal/internal/release"
@@ -539,6 +542,7 @@ func main() {
 	releaseStore := releasereadstore.NewReleaseStore()
 	alertmanagerStore := alertmanagerreadstore.NewAlertmanagerStore()
 	imageStore := imagereadstore.NewStore()
+	scalerStore := scalerreadstore.NewStore()
 	emojiStore := emojireadstore.NewEmojiStore()
 
 	// Emoji: Slack custom emoji sync (optional, async at startup + periodic refresh)
@@ -679,6 +683,7 @@ func main() {
 	portalReconciler.SetPortalWriter(portalStore)
 	portalReconciler.SetFQDNWriter(fqdnStore)
 	portalReconciler.SetReleaseWriter(releaseStore)
+	portalReconciler.SetScalerWriter(scalerStore)
 	if err := portalReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Portal")
 		os.Exit(1)
@@ -767,6 +772,20 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "ImageRegistry")
 		os.Exit(1)
 	}
+	discoClient, err := discovery.NewDiscoveryClientForConfig(mgr.GetConfig())
+	if err != nil {
+		setupLog.Error(err, "unable to create discovery client for scaler CRDs")
+		os.Exit(1)
+	}
+	if scalerctrl.CRDAvailable(discoClient) {
+		scalerReconciler := scalerctrl.NewReconciler(mgr.GetClient(), scalerStore, portalNamespace)
+		if err := scalerReconciler.SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "Scaler")
+			os.Exit(1)
+		}
+	} else {
+		setupLog.Info("kubecloudscaler CRD k8s.kubecloudscaler.cloud is not served; scaler controller not started")
+	}
 	// nolint:goconst
 	if os.Getenv("ENABLE_WEBHOOKS") != "false" {
 		if err := webhookv1alpha1.SetupImageRegistryWebhookWithManager(mgr); err != nil {
@@ -820,6 +839,7 @@ func main() {
 		MaintenanceReader:   maintenanceStore,
 		IncidentReader:      incidentStore,
 		ImageReader:         imageStore,
+		ScalerReader:        scalerStore,
 		StatusPageService:   statuspagesvc.NewService(mgr.GetClient(), portalNamespace),
 		EmojiReader:         emojiStore,
 		AuthChain:           authChain,
@@ -860,6 +880,7 @@ func main() {
 		netpolMcpServer := mcp.NewNetpolServer(flowGraphStore)
 		statusMcpServer := mcp.NewStatusServer(componentStore, maintenanceStore, incidentStore)
 		imageMcpServer := mcp.NewImageServer(imageStore)
+		scalerMcpServer := mcp.NewScalerServer(scalerStore)
 
 		switch mcpTransport {
 		case "stdio":
@@ -879,6 +900,7 @@ func main() {
 				"netpol", "/mcp/netpol",
 				"status", "/mcp/status",
 				"image", "/mcp/image",
+				"scalers", "/mcp/scalers",
 			)
 			webServer.MountHandler("/mcp", dnsMcpServer.Handler())
 			webServer.MountHandler("/mcp/dns", dnsMcpServer.Handler())
@@ -888,6 +910,7 @@ func main() {
 			webServer.MountHandler("/mcp/netpol", netpolMcpServer.Handler())
 			webServer.MountHandler("/mcp/status", statusMcpServer.Handler())
 			webServer.MountHandler("/mcp/image", imageMcpServer.Handler())
+			webServer.MountHandler("/mcp/scalers", scalerMcpServer.Handler())
 		default:
 			setupLog.Error(nil, "unknown MCP transport", "transport", mcpTransport)
 			os.Exit(1)

@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package sreportal.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ScalerService {
+  rpc ListScalers(ListScalersRequest) returns (ListScalersResponse);
+}
+
+message ListScalersRequest {
+  string portal = 1;
+  string search = 2;
+  string kind = 3;
+  bool failing_only = 4;
+}
+
+message ListScalersResponse {
+  repeated Scaler scalers = 1;
+}
+
+// Scaler is one projected kubecloudscaler card.
+message Scaler {
+  string portal = 1;
+  string kind = 2;
+  string name = 3;
+  string uid = 4;
+  bool dry_run = 5;
+  bool stale = 6;
+  bool approximate = 7;
+  int64 generation = 8;
+  int64 observed_generation = 9;
+  string ready = 10;
+  string ready_reason = 11;
+  string ready_message = 12;
+  string period_type = 13;
+  string period_name = 14;
+  google.protobuf.Timestamp last_transition = 15;
+  google.protobuf.Timestamp next_transition = 16;
+  bool in_window = 17;
+  repeated string resource_types = 18;
+  repeated string namespaces = 19;
+  repeated string exclude_namespaces = 20;
+  string project_id = 21;
+  string region = 22;
+  repeated ScalerPeriod periods = 23;
+  repeated ScalerResource success = 24;
+  repeated ScalerResource failed = 25;
+  repeated ScalerStep steps = 26;
+  int32 success_count = 27;
+  int32 failed_count = 28;
+}
+
+message ScalerPeriod {
+  string name = 1;
+  string type = 2;
+  string timezone = 3;
+  bool recurring = 4;
+  repeated string days = 5;
+  string start = 6;
+  string end = 7;
+  bool once = 8;
+  bool reverse = 9;
+  string grace_period = 10;
+  bool approximate = 11;
+}
+
+message ScalerResource {
+  string kind = 1;
+  string namespace = 2;
+  string name = 3;
+  string detail = 4;
+}
+
+message ScalerStep {
+  string name = 1;
+  string kind = 2;
+  string period_type = 3;
+  string period_name = 4;
+  string ready = 5;
+  int32 success_count = 6;
+  int32 failed_count = 7;
+  repeated ScalerResource failed = 8;
+}

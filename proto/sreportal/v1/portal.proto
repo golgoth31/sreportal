@@ -72,6 +72,9 @@ message PortalFeatures {
 
   // image_inventory enables the image inventory page for this portal
   bool image_inventory = 6;
+
+  // cloud_scaler enables the cloud scaler page for this portal
+  bool cloud_scaler = 7;
 }
 
 // RemoteSyncStatus contains status information about remote portal synchronization

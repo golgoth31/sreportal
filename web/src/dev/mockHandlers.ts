@@ -24,6 +24,7 @@ import {
   MetricSchema,
 } from "@/gen/sreportal/v1/metrics_pb";
 import { GetVersionResponseSchema } from "@/gen/sreportal/v1/version_pb";
+import { ListScalersResponseSchema } from "@/gen/sreportal/v1/scaler_pb";
 
 const GRPC_WEB_HEADERS = { "Content-Type": "application/grpc-web+proto" };
 
@@ -62,7 +63,7 @@ const PORTALS = [
     subPath: "prod-us",
     namespace: "platform",
     ready: true,
-    features: { dns: true, networkPolicy: true, statusPage: true, alerts: true, imageInventory: true, releases: true },
+    features: { dns: true, networkPolicy: true, statusPage: true, alerts: true, imageInventory: true, releases: true, cloudScaler: true },
   }),
   create(PortalSchema, {
     name: "prod-eu",
@@ -283,6 +284,12 @@ export const devHandlers = [
     frame(
       ListMetricsResponseSchema,
       create(ListMetricsResponseSchema, { families: METRIC_FAMILIES }),
+    ),
+  ),
+  http.post(re("ListScalers"), () =>
+    frame(
+      ListScalersResponseSchema,
+      create(ListScalersResponseSchema, { scalers: [] }),
     ),
   ),
 ];
