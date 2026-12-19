@@ -55,7 +55,7 @@
     "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.15.0",
     "happy-dom": "21.0.4",
-    "msw": "2.15.0",
+    "msw": "3.0.12",
     "shadcn": "4.24.1",
     "tsx": "4.23.16",
     "typescript": "6.0.3",

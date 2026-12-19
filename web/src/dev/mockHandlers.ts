@@ -3,7 +3,7 @@
  * can be exercised without a backend. Activated via `VITE_MOCK=1`.
  */
 import { create, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 
 import {
   FQDNSchema,

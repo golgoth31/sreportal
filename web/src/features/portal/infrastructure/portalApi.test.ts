@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { http } from "msw";
+import { http } from "msw/http";
 import { describe, expect, it } from "vitest";
 
 import { RemoteSyncStatusSchema } from "@/gen/sreportal/v1/portal_pb";
