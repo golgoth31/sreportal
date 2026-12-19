@@ -996,6 +996,7 @@ _Appears in:_
 | `alerts` _boolean_ | alerts enables alertmanager integration for this portal. |   |   |
 | `statusPage` _boolean_ | statusPage enables the status page (components, incidents, maintenances) for this portal. |   |   |
 | `imageInventory` _boolean_ | imageInventory enables the image inventory page for this portal. |   |   |
+| `cloudScaler` _boolean_ | cloudScaler enables the cloud scaler page for this portal. |   |   |
 
 
 
@@ -1091,6 +1092,7 @@ _Appears in:_
 | `alerts` _boolean_ | alerts indicates whether the remote portal has alertmanager integration enabled. |   |   |
 | `statusPage` _boolean_ | statusPage indicates whether the remote portal has the status page enabled. |   |   |
 | `imageInventory` _boolean_ | imageInventory indicates whether the remote portal has image inventory enabled. |   |   |
+| `cloudScaler` _boolean_ | cloudScaler indicates whether the remote portal has the cloud scaler page enabled. |   |   |
 
 
 

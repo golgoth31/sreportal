@@ -80,6 +80,11 @@ type PortalFeatures struct {
 	// +optional
 	// +kubebuilder:default=true
 	ImageInventory *bool `json:"imageInventory,omitempty"`
+
+	// cloudScaler enables the cloud scaler page for this portal.
+	// +optional
+	// +kubebuilder:default=true
+	CloudScaler *bool `json:"cloudScaler,omitempty"`
 }
 
 // IsDNSEnabled returns true if DNS feature is enabled (nil-safe, defaults to true).
@@ -110,6 +115,11 @@ func (f *PortalFeatures) IsStatusPageEnabled() bool {
 // IsImageInventoryEnabled returns true if image inventory feature is enabled (nil-safe, defaults to true).
 func (f *PortalFeatures) IsImageInventoryEnabled() bool {
 	return f == nil || f.ImageInventory == nil || *f.ImageInventory
+}
+
+// IsCloudScalerEnabled returns true if cloud scaler feature is enabled (nil-safe, defaults to true).
+func (f *PortalFeatures) IsCloudScalerEnabled() bool {
+	return f == nil || f.CloudScaler == nil || *f.CloudScaler
 }
 
 // RemotePortalSpec defines the configuration for fetching data from a remote portal.
@@ -220,6 +230,9 @@ type PortalFeaturesStatus struct {
 
 	// imageInventory indicates whether the remote portal has image inventory enabled.
 	ImageInventory bool `json:"imageInventory"`
+
+	// cloudScaler indicates whether the remote portal has the cloud scaler page enabled.
+	CloudScaler bool `json:"cloudScaler"`
 }
 
 // +kubebuilder:object:root=true

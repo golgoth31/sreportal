@@ -193,6 +193,7 @@ func (c *Client) doFetchFQDNs(ctx context.Context, baseURL string, portalName st
 					Alerts:         matched.Features.Alerts,
 					StatusPage:     matched.Features.StatusPage,
 					ImageInventory: matched.Features.ImageInventory,
+					CloudScaler:    matched.Features.CloudScaler,
 				}
 			}
 		}

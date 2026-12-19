@@ -62,7 +62,7 @@ const PORTALS = [
     subPath: "prod-us",
     namespace: "platform",
     ready: true,
-    features: { dns: true, networkPolicy: true, statusPage: true, alerts: true, imageInventory: true, releases: true },
+    features: { dns: true, networkPolicy: true, statusPage: true, alerts: true, imageInventory: true, releases: true, cloudScaler: true },
   }),
   create(PortalSchema, {
     name: "prod-eu",

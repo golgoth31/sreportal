@@ -33,6 +33,7 @@ var (
 	CheckAlerts        FeatureChecker = func(f domainportal.PortalFeatures) bool { return f.Alerts }
 	CheckStatusPage    FeatureChecker = func(f domainportal.PortalFeatures) bool { return f.StatusPage }
 	CheckImages        FeatureChecker = func(f domainportal.PortalFeatures) bool { return f.ImageInventory }
+	CheckCloudScaler   FeatureChecker = func(f domainportal.PortalFeatures) bool { return f.CloudScaler }
 )
 
 // IsFeatureEnabled looks up a portal by name and checks whether the given
