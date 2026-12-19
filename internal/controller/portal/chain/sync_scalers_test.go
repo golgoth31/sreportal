@@ -18,6 +18,7 @@ package chain_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -123,6 +124,37 @@ func TestFlagOnRefills(t *testing.T) {
 	}
 	if views[0].Portal != tPortalMain {
 		t.Errorf("Portal = %q, want %q", views[0].Portal, tPortalMain)
+	}
+}
+
+func TestSyncScalersSkipsTypedConversionError(t *testing.T) {
+	ctx := context.Background()
+	store := scalerreadstore.NewStore()
+	portal := scalerMainPortal(cloudScalerOn)
+	valid := scalerK8sObject(standaloneK8s)
+	invalid := scalerK8sObject("bad-scaler")
+	if err := unstructured.SetNestedField(invalid.Object, "not-a-bool", "spec", "dryRun"); err != nil {
+		t.Fatal(err)
+	}
+	cli := newScalerPortalClient(t, portal, valid, invalid)
+	r := portalctrl.NewPortalReconciler(cli, cli.Scheme(), remoteclient.NewCache(), nil)
+	r.SetScalerWriter(store)
+	if _, err := r.Reconcile(ctx, ctrl.Request{Namespace: portalNS, Name: tPortalMain}); err != nil {
+		t.Fatalf("Portal reconcile: %v", err)
+	}
+	views, err := store.List(ctx, tPortalMain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 || views[0].Name != standaloneK8s {
+		t.Fatalf("List(main) = %+v, want only the valid scaler", views)
+	}
+	state, err := store.SyncState(ctx, tPortalMain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(state.Error, "bad-scaler") {
+		t.Fatalf("SyncState.Error = %q, want the skipped object", state.Error)
 	}
 }
 

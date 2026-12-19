@@ -26,7 +26,7 @@ The same work updates KubeCloudScaler status so it follows current Kubernetes st
 - Creating, editing, or deleting scaler objects from the portal.
 - An audit log of past periods. Status keeps the current period only, and the portal does not store one.
 - Reading auth secrets referenced by scalers, or talking to GCP.
-- Importing `github.com/kubecloudscaler/kubecloudscaler` into the portal module.
+- Importing KubeCloudScaler controller or GCP implementation packages into the portal module.
 - Migrating KubeCloudScaler status writes from merge-patch to Server-Side Apply.
 - Removing `status.comments` or `status.currentPeriod.spec`.
 - Introducing `v1alpha4`. Fields added here are optional on `v1alpha3`, which stays the storage version.
@@ -42,7 +42,7 @@ The same work updates KubeCloudScaler status so it follows current Kubernetes st
 ## 5. Constraints
 
 - Portal patterns stay: chain-of-responsibility reconciler, in-memory read store, Connect RPC, feature flag on `Portal.spec.features` defaulting to on, remote data pulled on the existing portal reconcile (`DefaultRemoteSyncInterval`, 5 minutes).
-- KubeCloudScaler is a separate module (`go 1.27`, Kubernetes 0.37, controller-runtime 0.25) and depends on the GCP client and `actions-runner-controller`. The portal must not take that dependency. It watches unstructured objects and decodes the fields below.
+- KubeCloudScaler is a separate module (`go 1.27`, Kubernetes 0.37, controller-runtime 0.25) and depends on the GCP client and `actions-runner-controller`. The portal may take only the pinned API-module dependency; it must not import controller or GCP implementation packages. It watches unstructured objects and decodes the fields below.
 - Flow children already have a controller ownerRef and labels `flow` and `resource`. `FlowReconciler.SetupWithManager` already `Owns` `K8s` and `Gcp`.
 - The Flow watch uses `IgnoreDeletionPredicate`, which ignores updates that do not change `metadata.generation`. A child status update does not enqueue the Flow. The upstream PR changes that for owned objects only.
 - UI copy stays English, like the other portal pages.
@@ -354,7 +354,7 @@ The page does not offer create or edit actions.
 - RPC: portal isolation, search, `failing_only`.
 - Web: state label, dry-run badge, failed row, empty state. Vitest, same level as the neighbouring feature tests.
 
-Decoder and projection tests use JSON fixtures committed next to the package (`testdata/status-current.json`, `testdata/status-with-ready.json`). They do not import kubecloudscaler and they do not vendor its CRDs. The controller test uses a fake client with unstructured objects. A minimal CRD is added only if a test needs envtest, and its status schema sets `x-kubernetes-preserve-unknown-fields: true` so the fixture does not track upstream OpenAPI.
+Decoder and projection tests use JSON fixtures committed next to the package (`testdata/status-current.json`, `testdata/status-with-ready.json`). Decoder tests use committed JSON fixtures through the pinned API adapter and do not require an upstream checkout or CRD installation. The controller test uses a fake client with unstructured objects. A minimal CRD is added only if a test needs envtest, and its status schema sets `x-kubernetes-preserve-unknown-fields: true` so the fixture does not track upstream OpenAPI.
 
 ## 9. Order
 
@@ -364,7 +364,7 @@ Decoder and projection tests use JSON fixtures committed next to the package (`t
 
 ## 10. Calls made in this design
 
-- No Go import of the kubecloudscaler module. Unstructured watch of `v1alpha3` only.
+- No import of KubeCloudScaler controller/GCP implementation packages; the pinned API-module import is limited to `api/common` and `api/v1alpha3`. Unstructured watch of `v1alpha3` only.
 - CRD presence is checked per kind, and a runnable rediscovers every minute, so a later install needs no restart. No watch is registered for a kind that is not served.
 - Remote scalers are written straight into the read store. No shadow CR. The scaler reconciler never writes remote buckets.
 - A scaler annotated for an absent portal is not projected; the portal's creation refills it.

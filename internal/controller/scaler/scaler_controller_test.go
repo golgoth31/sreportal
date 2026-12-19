@@ -209,6 +209,21 @@ func TestRequeueUsesFifteenMinutesWhenNoTransition(t *testing.T) {
 	}
 }
 
+func TestReconcileReturnsTypedConversionError(t *testing.T) {
+	store := scalerreadstore.NewStore()
+	obj := k8sScaler(standaloneK8s, nil)
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", "dryRun"); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestReconciler(t, store, obj)
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{Name: standaloneK8s}); err == nil {
+		t.Fatal("Reconcile: want a conversion error")
+	}
+	if got := listPortal(t, store, portalMain); len(got) != 0 {
+		t.Fatalf("stored views after failed decode = %+v, want empty", got)
+	}
+}
+
 func TestReconcileKindProjectsAndDeletes(t *testing.T) {
 	t.Parallel()
 

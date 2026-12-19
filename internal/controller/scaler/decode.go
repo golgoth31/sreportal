@@ -3,9 +3,9 @@
 // domain view, joins Flow children into Flow steps, routes each card to its
 // portal, and discovers which kinds the cluster serves.
 //
-// KubeCloudScaler is watched as unstructured objects: Decode uses the typed
-// upstream adapter and retains narrow legacy compatibility for fields that
-// the upstream API does not represent.
+// KubeCloudScaler is watched as unstructured objects: Decode converts them
+// through the pinned API adapter. Legacy compatibility remains in
+// upstream_compat.go.
 package scaler
 
 import (
