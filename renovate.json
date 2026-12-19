@@ -11,6 +11,8 @@
   "separateMultipleMajor": true,
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
+  "npmrc": "allow-remote=all",
+  "npmrcMerge": true,
   "packageRules": [
     {
       "description": "Une PR pour toutes les mises à jour des actions GitHub (hors majeures)",
