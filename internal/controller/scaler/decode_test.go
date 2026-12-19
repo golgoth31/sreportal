@@ -423,3 +423,59 @@ func TestDecodeDoesNotShareSlicesWithObject(t *testing.T) {
 		t.Errorf("object mutated through view: %v", types)
 	}
 }
+
+func TestDecodeTypedConversionError(t *testing.T) {
+	obj := loadFixture(t, "status-current.json")
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", "dryRun"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(obj, decodeNow); err == nil {
+		t.Fatal("Decode: want a typed conversion error")
+	}
+}
+
+func TestDecodeLegacyFlowStatus(t *testing.T) {
+	obj := flowObject(nil)
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyKind: typeDeployments, keyName: "web", "comment": "scaled to 0",
+	}}, keyStatus, "currentPeriod", "success"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyKind: typeDeployments, keyName: failedAPI, keyReason: reasonConflict,
+	}}, keyStatus, "currentPeriod", "failed"); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if len(view.Success) != 1 || view.Success[0].Name != "web" || view.Success[0].Detail != "scaled to 0" {
+		t.Errorf("Success = %+v, want legacy comment row", view.Success)
+	}
+	if len(view.Failed) != 1 || view.Failed[0].Name != failedAPI || view.Failed[0].Detail != reasonConflict {
+		t.Errorf("Failed = %+v, want legacy reason row", view.Failed)
+	}
+}
+
+func TestDecodeObservedGenerationPresence(t *testing.T) {
+	obj := loadFixture(t, "status-current.json")
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Stale {
+		t.Fatal("absent observedGeneration must not mark the view stale")
+	}
+	if err := unstructured.SetNestedField(obj.Object, int64(0), "status", "observedGeneration"); err != nil {
+		t.Fatal(err)
+	}
+	view, err = Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !view.Stale {
+		t.Fatal("explicit zero observedGeneration with generation 3 must mark the view stale")
+	}
+}
