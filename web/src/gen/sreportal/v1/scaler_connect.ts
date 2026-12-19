@@ -7,6 +7,8 @@ import { ListScalersRequest, ListScalersResponse } from "./scaler_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
+ * ScalerService lists the kubecloudscaler resources projected for a portal.
+ *
  * @generated from service sreportal.v1.ScalerService
  */
 export const ScalerService = {

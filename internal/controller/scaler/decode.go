@@ -1,4 +1,7 @@
-// Package scaler decodes KubeCloudScaler objects into the portal read model.
+// Package scaler watches KubeCloudScaler objects (K8s, Gcp and Flow) and
+// projects them into the scaler read store: it decodes each object into a
+// domain view, joins Flow children into Flow steps, routes each card to its
+// portal, and discovers which kinds the cluster serves.
 //
 // KubeCloudScaler is watched as unstructured objects: this package reads the
 // fields it needs from the JSON shape and never imports the kubecloudscaler
@@ -15,11 +18,12 @@ import (
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 )
 
-// Kinds of kubecloudscaler.cloud/v1alpha3 objects the portal decodes.
+// Kinds of kubecloudscaler.cloud/v1alpha3 objects the portal decodes. They
+// alias the domain constants.
 const (
-	KindK8s  = "K8s"
-	KindGcp  = "Gcp"
-	KindFlow = "Flow"
+	KindK8s  = domainscaler.KindK8s
+	KindGcp  = domainscaler.KindGcp
+	KindFlow = domainscaler.KindFlow
 )
 
 const readyConditionType = "Ready"
@@ -35,10 +39,16 @@ const readyConditionType = "Ready"
 // present (an empty list gives an empty, non-nil slice). When it is absent,
 // Steps is nil and the reconciler fills it from the children.
 //
-// If the periods cannot be evaluated (bad timezone, bad time format), the
-// schedule-derived fields (InWindow, NextTransition, Approximate) stay zero
-// and the view is still returned: the scaler reports that condition itself
-// and the portal still shows its card.
+// Ready is derived from the period type reported in status.currentPeriod,
+// before the schedule fallback fills an empty PeriodType: a scaler that never
+// reported a period gets an unknown Ready rather than one inferred from the
+// portal's own schedule prediction.
+//
+// If the periods cannot be decoded or evaluated (malformed days list, bad
+// timezone, time format, or day), ScheduleError holds the reason, the
+// schedule-derived fields (InWindow, NextTransition, NextTransitionTimezone,
+// Approximate) stay zero, and the view is still returned so the portal still
+// shows its card.
 func Decode(obj *unstructured.Unstructured, now time.Time) (domainscaler.View, error) {
 	if obj == nil {
 		return domainscaler.View{}, errors.New("decode scaler: nil object")
@@ -60,21 +70,31 @@ func Decode(obj *unstructured.Unstructured, now time.Time) (domainscaler.View, e
 		Generation: obj.GetGeneration(),
 	}
 
-	decodeSpec(obj, &view)
+	periodsErr := decodeSpec(obj, &view)
 	decodeStatus(obj, &view)
 
-	if res, err := domainscaler.EvaluateSchedule(view.Periods, now); err == nil {
-		view.InWindow = res.InWindow
-		view.NextTransition = res.NextTransition
-		view.Approximate = res.Approximate
-		if view.PeriodType == "" {
-			view.PeriodType = res.ActiveType
-		}
+	if periodsErr != nil {
+		view.ScheduleError = periodsErr.Error()
+		return view, nil
+	}
+	res, err := domainscaler.EvaluateSchedule(view.Periods, now)
+	if err != nil {
+		view.ScheduleError = err.Error()
+		return view, nil
+	}
+	view.InWindow = res.InWindow
+	view.NextTransition = res.NextTransition
+	view.NextTransitionTimezone = res.NextTransitionTimezone
+	view.Approximate = res.Approximate
+	if view.PeriodType == "" {
+		view.PeriodType = res.ActiveType
 	}
 	return view, nil
 }
 
-func decodeSpec(obj *unstructured.Unstructured, view *domainscaler.View) {
+// decodeSpec copies the spec fields. It returns the first malformed period
+// field; the periods decoded so far are still set.
+func decodeSpec(obj *unstructured.Unstructured, view *domainscaler.View) error {
 	if view.Kind != KindFlow {
 		view.DryRun, _, _ = unstructured.NestedBool(obj.Object, "spec", "dryRun")
 		view.ResourceTypes = stringSlice(obj.Object, "spec", "resources", "types")
@@ -87,12 +107,15 @@ func decodeSpec(obj *unstructured.Unstructured, view *domainscaler.View) {
 		view.ProjectID, _, _ = unstructured.NestedString(obj.Object, "spec", "config", "projectId")
 		view.Region, _, _ = unstructured.NestedString(obj.Object, "spec", "config", "region")
 	}
-	view.Periods = decodePeriods(obj.Object)
+	var err error
+	view.Periods, err = decodePeriods(obj.Object)
+	return err
 }
 
-func decodePeriods(obj map[string]any) []domainscaler.PeriodWindow {
+func decodePeriods(obj map[string]any) ([]domainscaler.PeriodWindow, error) {
 	raw, _, _ := unstructured.NestedSlice(obj, "spec", "periods")
 	periods := make([]domainscaler.PeriodWindow, 0, len(raw))
+	var firstErr error
 	for _, item := range raw {
 		m, ok := item.(map[string]any)
 		if !ok {
@@ -105,15 +128,24 @@ func decodePeriods(obj map[string]any) []domainscaler.PeriodWindow {
 		timeSpec, _ := m["time"].(map[string]any)
 		if rec, ok := timeSpec["recurring"].(map[string]any); ok {
 			w.Recurring = true
-			w.Days = stringSlice(rec, "days")
+			days, _, err := unstructured.NestedStringSlice(rec, "days")
+			if err != nil && firstErr == nil {
+				// A malformed list must not widen the window to every day.
+				firstErr = fmt.Errorf("period %q: invalid days: %w", w.Name, err)
+			}
+			if len(days) > 0 {
+				w.Days = days
+			}
 			fillWindow(&w, rec)
 		} else if fixed, ok := timeSpec["fixed"].(map[string]any); ok {
 			fillWindow(&w, fixed)
 		}
-		w.Approximate = w.Once || w.GracePeriod != ""
 		periods = append(periods, w)
 	}
-	return periods
+	if len(periods) == 0 {
+		periods = nil
+	}
+	return periods, firstErr
 }
 
 // fillWindow copies the fields shared by recurring and fixed periods.
@@ -233,8 +265,8 @@ func str(m map[string]any, key string) string {
 	return s
 }
 
-// stringSlice returns a copy of the string list at path, or nil when the
-// field is absent or not a list of strings.
+// stringSlice returns a copy of the string list at path. It returns nil when
+// the field is absent, empty, not a list, or holds a non-string item.
 func stringSlice(obj map[string]any, path ...string) []string {
 	out, found, err := unstructured.NestedStringSlice(obj, path...)
 	if err != nil || !found || len(out) == 0 {
@@ -243,8 +275,9 @@ func stringSlice(obj map[string]any, path ...string) []string {
 	return out
 }
 
-// int64Value reads a JSON number that may have been decoded as int64, int,
-// or float64.
+// int64Value reads a JSON number that may have been decoded as int64, int32,
+// int, or float64; a float64 is truncated toward zero. Any other type
+// returns false.
 func int64Value(v any) (int64, bool) {
 	switch n := v.(type) {
 	case int64:

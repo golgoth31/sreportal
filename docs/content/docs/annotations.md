@@ -29,7 +29,11 @@ spec:
 
 ### KubeCloudScaler objects
 
-The same annotation also routes cluster-scoped KubeCloudScaler objects of kinds `K8s`, `Gcp`, and `Flow`. A cluster-scoped KubeCloudScaler object with `sreportal.io/portal` appears on that portal's Scalers page. Without the annotation it appears on `main`. A Flow child follows its parent.
+The same annotation also routes cluster-scoped KubeCloudScaler objects of kinds `K8s`, `Gcp`, and `Flow` to that portal's Scalers page. Without the annotation the object appears on `main`.
+
+- The target portal must exist and have the `cloudScaler` feature enabled. Otherwise the object is not shown. An annotation that names a missing portal logs a warning.
+- Objects annotated for a remote portal are not shown: a remote portal's Scalers page mirrors the remote sreportal.
+- A Flow child follows its parent Flow. An object is a Flow child when its controller ownerRef is a `kubecloudscaler.cloud` Flow, or else when it has a `flow` label naming the Flow. The child's own `sreportal.io/portal` annotation is ignored. A child whose Flow does not exist appears as its own card until the Flow is created.
 
 ## `sreportal.io/groups`
 

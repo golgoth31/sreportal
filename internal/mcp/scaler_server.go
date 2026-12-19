@@ -22,7 +22,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
+	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/metrics"
@@ -33,13 +35,18 @@ import (
 // ScalerServer wraps the MCP server for kubecloudscaler projections.
 // Mount at /mcp/scalers for Streamable HTTP.
 type ScalerServer struct {
-	mcpServer *server.MCPServer
-	reader    domainscaler.Reader
+	mcpServer    *server.MCPServer
+	reader       domainscaler.Reader
+	portalReader domainportal.PortalReader
 }
 
-// NewScalerServer creates a new MCP server instance for scalers.
-func NewScalerServer(reader domainscaler.Reader) *ScalerServer {
-	s := &ScalerServer{reader: reader}
+// defaultScalerPortal is the portal listed when the portal argument is empty.
+const defaultScalerPortal = "main"
+
+// NewScalerServer creates a new MCP server instance for scalers. portalReader
+// gates each portal on its cloudScaler feature; nil disables the gate.
+func NewScalerServer(reader domainscaler.Reader, portalReader domainportal.PortalReader) *ScalerServer {
+	s := &ScalerServer{reader: reader, portalReader: portalReader}
 
 	hooks := &server.Hooks{}
 	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
@@ -78,9 +85,10 @@ func (s *ScalerServer) registerScalerTools() {
 		mcp.NewTool("list_scalers",
 			mcp.WithDescription("List kubecloudscaler resources projected for a portal. "+
 				"Returns K8s, Gcp, and Flow cards with current period, ready status, "+
-				"success and failure rows, and Flow steps."),
+				"success and failure rows, Flow steps, schedule errors, and the "+
+				"portal's last sync time and sync error."),
 			mcp.WithString("portal",
-				mcp.Description("Filter by portal name"),
+				mcp.Description("Portal name (defaults to main)"),
 			),
 			mcp.WithString("search",
 				mcp.Description("Search in scaler name (substring match)"),
@@ -89,7 +97,8 @@ func (s *ScalerServer) registerScalerTools() {
 				mcp.Description("Filter by kind: K8s, Gcp, or Flow"),
 			),
 			mcp.WithBoolean("failing_only",
-				mcp.Description("When true, keep only scalers with a non-empty failed list"),
+				mcp.Description("When true, keep only failing scalers: failed rows, "+
+					"a Flow step with failures, or a Ready condition of False"),
 			),
 		),
 		withToolMetrics("scalers", "list_scalers", s.handleListScalers),
@@ -161,36 +170,87 @@ type ScalerResult struct {
 	Steps              []ScalerStepResult     `json:"steps,omitempty"`
 	SuccessCount       int32                  `json:"success_count"`
 	FailedCount        int32                  `json:"failed_count"`
+	Failing            bool                   `json:"failing"`
+	ScheduleError      string                 `json:"schedule_error,omitempty"`
+	NextTransitionTZ   string                 `json:"next_transition_timezone,omitempty"`
+}
+
+// ScalerListResult is the list_scalers output: the portal's cards and its
+// sync state.
+type ScalerListResult struct {
+	Portal     string         `json:"portal"`
+	LastSynced string         `json:"last_synced,omitempty"`
+	SyncError  string         `json:"sync_error,omitempty"`
+	Scalers    []ScalerResult `json:"scalers"`
 }
 
 func (s *ScalerServer) handleListScalers(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	views, err := s.reader.List(ctx, request.GetString("portal", ""))
+	portal := request.GetString("portal", "")
+	if portal == "" {
+		portal = defaultScalerPortal
+	}
+
+	enabled, err := s.cloudScalerEnabled(ctx, portal)
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("failed to read portal %q: %v", portal, err)), nil
+	}
+	if !enabled {
+		return mcp.NewToolResultText(fmt.Sprintf("The cloudScaler feature is disabled on portal %q.", portal)), nil
+	}
+
+	views, err := s.reader.List(ctx, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list scalers: %v", err)), nil
+	}
+	state, err := s.reader.SyncState(ctx, portal)
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("failed to read scaler sync state: %v", err)), nil
 	}
 
 	search := request.GetString("search", "")
 	kind := request.GetString("kind", "")
 	failingOnly := request.GetBool("failing_only", false)
 
-	results := make([]ScalerResult, 0, len(views))
+	out := ScalerListResult{Portal: portal, SyncError: state.Error, Scalers: make([]ScalerResult, 0, len(views))}
+	if !state.LastSynced.IsZero() {
+		out.LastSynced = state.LastSynced.UTC().Format(time.RFC3339)
+	}
 	for _, v := range views {
 		if !matchesScalerView(v, search, kind, failingOnly) {
 			continue
 		}
-		results = append(results, toScalerResult(v))
+		out.Scalers = append(out.Scalers, toScalerResult(v))
 	}
 
-	if len(results) == 0 {
+	if len(out.Scalers) == 0 && out.SyncError == "" {
 		return mcp.NewToolResultText("No scalers found matching the criteria."), nil
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	jsonBytes, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d scaler(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d scaler(s):\n\n%s", len(out.Scalers), string(jsonBytes))), nil
+}
+
+// cloudScalerEnabled reports whether portal has the cloudScaler feature. Like
+// the ScalerService gate, it is true without a portal reader or when the
+// portal is unknown.
+func (s *ScalerServer) cloudScalerEnabled(ctx context.Context, portal string) (bool, error) {
+	if s.portalReader == nil {
+		return true, nil
+	}
+	portals, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
+	if err != nil {
+		return false, err
+	}
+	for _, p := range portals {
+		if p.Name == portal {
+			return p.Features.CloudScaler, nil
+		}
+	}
+	return true, nil
 }
 
 func matchesScalerView(v domainscaler.View, search, kind string, failingOnly bool) bool {
@@ -200,22 +260,10 @@ func matchesScalerView(v domainscaler.View, search, kind string, failingOnly boo
 	if search != "" && !strings.Contains(strings.ToLower(v.Name), strings.ToLower(search)) {
 		return false
 	}
-	if failingOnly && !scalerViewHasFailures(v) {
+	if failingOnly && !v.HasFailures() {
 		return false
 	}
 	return true
-}
-
-func scalerViewHasFailures(v domainscaler.View) bool {
-	if len(v.Failed) > 0 {
-		return true
-	}
-	for _, step := range v.Steps {
-		if step.FailedCount > 0 || len(step.Failed) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func toScalerResult(v domainscaler.View) ScalerResult {
@@ -245,12 +293,15 @@ func toScalerResult(v domainscaler.View) ScalerResult {
 		Failed:             toScalerResources(v.Failed),
 		Steps:              toScalerSteps(v.Steps),
 	}
-	r.SuccessCount, r.FailedCount = domainscaler.CardCounts(v)
+	r.SuccessCount, r.FailedCount = v.CardCounts()
+	r.Failing = v.HasFailures()
+	r.ScheduleError = v.ScheduleError
+	r.NextTransitionTZ = v.NextTransitionTimezone
 	if !v.LastTransition.IsZero() {
-		r.LastTransition = v.LastTransition.UTC().Format("2006-01-02T15:04:05Z")
+		r.LastTransition = v.LastTransition.UTC().Format(time.RFC3339)
 	}
 	if !v.NextTransition.IsZero() {
-		r.NextTransition = v.NextTransition.UTC().Format("2006-01-02T15:04:05Z")
+		r.NextTransition = v.NextTransition.UTC().Format(time.RFC3339)
 	}
 	return r
 }
@@ -272,7 +323,7 @@ func toScalerPeriods(in []domainscaler.PeriodWindow) []ScalerPeriodResult {
 			Once:        p.Once,
 			Reverse:     p.Reverse,
 			GracePeriod: p.GracePeriod,
-			Approximate: p.Approximate,
+			Approximate: p.IsApproximate(),
 		})
 	}
 	return out

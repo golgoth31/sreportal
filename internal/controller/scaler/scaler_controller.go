@@ -3,14 +3,15 @@ package scaler
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -19,11 +20,14 @@ import (
 	"github.com/golgoth31/sreportal/internal/log"
 )
 
+// API group and version of the watched kubecloudscaler objects.
 const (
-	scalerGroup    = "kubecloudscaler.cloud"
-	scalerVersion  = "v1alpha3"
-	scalerGroupVer = scalerGroup + "/" + scalerVersion
-	crdK8sResource = "k8s"
+	APIGroup   = "kubecloudscaler.cloud"
+	APIVersion = "v1alpha3"
+)
+
+const (
+	scalerGroupVer = APIGroup + "/" + APIVersion
 	defaultPortal  = "main"
 	flowLabel      = "flow"
 	resourceLabel  = "resource"
@@ -40,15 +44,26 @@ type objectRef struct {
 
 // Reconciler projects kubecloudscaler.cloud/v1alpha3 K8s, Gcp, and Flow
 // objects into the scaler read store. It never writes those objects.
+//
+// Cards are written only to local Portal buckets (Spec.Remote == nil); the
+// buckets of remote portals belong to the Portal chain and are never touched.
 type Reconciler struct {
 	client.Client
+	// reader serves the unstructured scaler reads. It is the client until
+	// SetupWithManager switches it to the manager cache, whose informers the
+	// watches already maintain.
+	reader          client.Reader
 	store           domainscaler.Writer
 	portalNamespace string
 	now             func() time.Time
 
-	mu          sync.Mutex
-	projected   map[objectRef]string
+	mu sync.Mutex
+	// childParent maps each Flow child (K8s or Gcp) seen while projecting to
+	// its parent Flow name, so deleting or detaching the child re-projects
+	// the Flow, and deleting the Flow re-projects its children.
 	childParent map[objectRef]string
+	// setUp holds the kinds that already have a controller.
+	setUp map[string]bool
 }
 
 // NewReconciler builds a scaler reconciler that writes to store and resolves
@@ -56,37 +71,22 @@ type Reconciler struct {
 func NewReconciler(c client.Client, store domainscaler.Writer, portalNamespace string) *Reconciler {
 	return &Reconciler{
 		Client:          c,
+		reader:          c,
 		store:           store,
 		portalNamespace: portalNamespace,
 		now:             time.Now,
-		projected:       make(map[objectRef]string),
 		childParent:     make(map[objectRef]string),
+		setUp:           make(map[string]bool),
 	}
-}
-
-// CRDAvailable reports whether the cluster serves k8s.kubecloudscaler.cloud.
-func CRDAvailable(disco discovery.DiscoveryInterface) bool {
-	if disco == nil {
-		return false
-	}
-	list, err := disco.ServerResourcesForGroupVersion(scalerGroupVer)
-	if err != nil || list == nil {
-		return false
-	}
-	for _, res := range list.APIResources {
-		if res.Name == crdK8sResource {
-			return true
-		}
-	}
-	return false
 }
 
 // +kubebuilder:rbac:groups=kubecloudscaler.cloud,resources=k8s;gcps;flows,verbs=get;list;watch
-// +kubebuilder:rbac:groups=sreportal.io,resources=portals,verbs=get
+// +kubebuilder:rbac:groups=sreportal.io,resources=portals,verbs=get;list;watch
 
-// Reconcile projects one watched object, or removes its store entry on delete.
-// Tests call this with a cluster-scoped name; SetupWithManager uses a
-// kind-specific reconciler so two kinds may share a name.
+// Reconcile is the kind-agnostic entry point: it projects the first watched
+// kind (K8s, Gcp, then Flow) found with req.Name, or, when no kind has that
+// name, deletes the name for every kind. SetupWithManager uses a
+// kind-specific reconciler instead, so two kinds may share a name.
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	obj, err := r.getWatched(ctx, req.Name)
 	if err != nil {
@@ -100,7 +100,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 func (r *Reconciler) reconcileKind(ctx context.Context, kind, name string) (ctrl.Result, error) {
 	obj := newUnstructured(kind)
-	if err := r.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
+	if err := r.reader.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{}, r.handleDelete(ctx, kind, name)
 		}
@@ -109,9 +109,21 @@ func (r *Reconciler) reconcileKind(ctx context.Context, kind, name string) (ctrl
 	return r.projectObject(ctx, obj)
 }
 
-// SetupWithManager registers one watch per v1alpha3 kind.
-func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	for _, kind := range watchedKinds {
+// SetupWithManager registers one watch per kind in kinds that has none yet,
+// and switches scaler reads to the manager cache. It is safe to call again
+// with more kinds, also after the manager started.
+func (r *Reconciler) SetupWithManager(mgr ctrl.Manager, kinds []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.setUp) == 0 {
+		// Only on the first call: no controller of this reconciler runs yet,
+		// so no reconcile reads the field concurrently.
+		r.reader = mgr.GetCache()
+	}
+	for _, kind := range kinds {
+		if r.setUp[kind] || !slices.Contains(watchedKinds, kind) {
+			continue
+		}
 		kr := &kindReconciler{parent: r, kind: kind}
 		if err := ctrl.NewControllerManagedBy(mgr).
 			Named(controllerName + "-" + strings.ToLower(kind)).
@@ -119,8 +131,22 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			Complete(kr); err != nil {
 			return err
 		}
+		r.setUp[kind] = true
 	}
 	return nil
+}
+
+// SetUpKinds returns the kinds that have a controller.
+func (r *Reconciler) SetUpKinds() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, kind := range watchedKinds {
+		if r.setUp[kind] {
+			out = append(out, kind)
+		}
+	}
+	return out
 }
 
 // kindReconciler binds Reconcile to one watched kind.
@@ -134,9 +160,22 @@ func (k *kindReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 }
 
 func (r *Reconciler) projectObject(ctx context.Context, obj *unstructured.Unstructured) (ctrl.Result, error) {
+	ref := objectRef{Kind: obj.GetKind(), Name: obj.GetName()}
 	if parent, ok := FlowParentName(obj); ok {
-		r.rememberChild(obj.GetKind(), obj.GetName(), parent)
-		return r.projectFlowNamed(ctx, parent)
+		if old, had := r.lookupChildParent(ref); had && old != parent {
+			if _, err := r.projectFlowNamed(ctx, old, nil); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		r.rememberChild(ref, parent)
+		return r.projectFlowNamed(ctx, parent, obj)
+	}
+	if old, had := r.lookupChildParent(ref); had {
+		// The object is no longer a Flow child: drop it from the old Flow.
+		r.forgetChild(ref)
+		if _, err := r.projectFlowNamed(ctx, old, nil); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	return r.projectStandalone(ctx, obj)
 }
@@ -148,66 +187,129 @@ func (r *Reconciler) projectStandalone(ctx context.Context, obj *unstructured.Un
 	}
 	view.Portal = PortalOf(obj)
 	if view.Kind == KindFlow {
-		if err := r.fillFlowSteps(ctx, obj, &view); err != nil {
+		children, err := r.fillFlowSteps(ctx, obj, &view)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.clearChildCards(ctx, children); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 	return r.writeView(ctx, view)
 }
 
-func (r *Reconciler) projectFlowNamed(ctx context.Context, name string) (ctrl.Result, error) {
+// projectFlowNamed re-projects the Flow name. When the Flow does not exist
+// and child is set, child is projected as a standalone card instead, so it
+// does not vanish while its parent is missing.
+func (r *Reconciler) projectFlowNamed(ctx context.Context, name string, child *unstructured.Unstructured) (ctrl.Result, error) {
 	flow := newUnstructured(KindFlow)
-	if err := r.Get(ctx, client.ObjectKey{Name: name}, flow); err != nil {
-		if apierrors.IsNotFound(err) {
+	if err := r.reader.Get(ctx, client.ObjectKey{Name: name}, flow); err != nil {
+		if !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+			return ctrl.Result{}, fmt.Errorf("get Flow %s: %w", name, err)
+		}
+		if child == nil {
 			return ctrl.Result{}, nil
 		}
-		return ctrl.Result{}, fmt.Errorf("get Flow %s: %w", name, err)
+		log.FromContext(ctx).V(1).Info("parent Flow not found, projecting child as a standalone card",
+			"flow", name, "kind", child.GetKind(), "name", child.GetName())
+		return r.projectStandalone(ctx, child)
 	}
 	return r.projectStandalone(ctx, flow)
 }
 
-func (r *Reconciler) writeView(ctx context.Context, view domainscaler.View) (ctrl.Result, error) {
-	enabled, err := r.cloudScalerEnabled(ctx, view.Portal)
-	if err != nil {
-		return ctrl.Result{}, err
+// clearChildCards removes the standalone cards of Flow children, projected
+// while their Flow was missing.
+func (r *Reconciler) clearChildCards(ctx context.Context, children []objectRef) error {
+	if len(children) == 0 {
+		return nil
 	}
-	if !enabled {
-		return ctrl.Result{}, nil
-	}
-	if err := r.store.DeleteKindName(ctx, view.Kind, view.Name); err != nil {
-		return ctrl.Result{}, fmt.Errorf("clear scaler %s/%s before upsert: %w", view.Kind, view.Name, err)
-	}
-	if err := r.store.Upsert(ctx, view); err != nil {
-		return ctrl.Result{}, err
-	}
-	r.rememberProjected(view.Kind, view.Name, view.Portal)
-	return ctrl.Result{RequeueAfter: requeueAfter(view.NextTransition, r.now())}, nil
-}
-
-func (r *Reconciler) cloudScalerEnabled(ctx context.Context, portalName string) (bool, error) {
-	var portal sreportalv1alpha1.Portal
-	err := r.Get(ctx, client.ObjectKey{Namespace: r.portalNamespace, Name: portalName}, &portal)
-	if err != nil {
-		if apierrors.IsNotFound(err) {
-			return true, nil
-		}
-		return false, fmt.Errorf("get portal %s/%s: %w", r.portalNamespace, portalName, err)
-	}
-	if portal.Spec.Remote != nil {
-		return false, nil
-	}
-	return portal.Spec.Features.IsCloudScalerEnabled(), nil
-}
-
-func (r *Reconciler) fillFlowSteps(ctx context.Context, flow *unstructured.Unstructured, view *domainscaler.View) error {
-	children, err := r.listFlowChildren(ctx, flow.GetName())
+	local, _, err := r.localPortals(ctx)
 	if err != nil {
 		return err
 	}
-	for i := range children {
-		r.rememberChild(children[i].GetKind(), children[i].GetName(), flow.GetName())
+	for _, c := range children {
+		if err := r.store.DeleteKindName(ctx, c.Kind, c.Name, local); err != nil {
+			return fmt.Errorf("clear Flow child %s/%s: %w", c.Kind, c.Name, err)
+		}
 	}
-	return JoinFlowSteps(children, view, r.now())
+	return nil
+}
+
+func (r *Reconciler) writeView(ctx context.Context, view domainscaler.View) (ctrl.Result, error) {
+	local, portals, err := r.localPortals(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if enabled, reason := cloudScalerEnabled(portals, view.Portal); !enabled {
+		logger := log.FromContext(ctx)
+		if _, exists := portals[view.Portal]; !exists {
+			logger.Warn("scaler annotated for a portal that does not exist; check the sreportal.io/portal annotation",
+				"kind", view.Kind, "name", view.Name, "portal", view.Portal, "namespace", r.portalNamespace)
+		} else {
+			logger.V(1).Info("scaler not projected", "kind", view.Kind, "name", view.Name,
+				"portal", view.Portal, "reason", reason)
+		}
+		if err := r.store.DeleteKindName(ctx, view.Kind, view.Name, local); err != nil {
+			return ctrl.Result{}, fmt.Errorf("clear scaler %s/%s: %w", view.Kind, view.Name, err)
+		}
+		return ctrl.Result{}, nil
+	}
+	if err := r.store.Move(ctx, view, local); err != nil {
+		return ctrl.Result{}, fmt.Errorf("store scaler %s/%s: %w", view.Kind, view.Name, err)
+	}
+	return ctrl.Result{RequeueAfter: requeueAfter(view.NextTransition, r.now())}, nil
+}
+
+// localPortals lists the Portal objects of the portal namespace. It returns
+// the names of the local ones (Spec.Remote == nil) and every portal by name.
+func (r *Reconciler) localPortals(ctx context.Context) ([]string, map[string]*sreportalv1alpha1.Portal, error) {
+	var list sreportalv1alpha1.PortalList
+	if err := r.List(ctx, &list, client.InNamespace(r.portalNamespace)); err != nil {
+		return nil, nil, fmt.Errorf("list portals in %s: %w", r.portalNamespace, err)
+	}
+	local := make([]string, 0, len(list.Items))
+	byName := make(map[string]*sreportalv1alpha1.Portal, len(list.Items))
+	for i := range list.Items {
+		p := &list.Items[i]
+		byName[p.Name] = p
+		if p.Spec.Remote == nil {
+			local = append(local, p.Name)
+		}
+	}
+	return local, byName, nil
+}
+
+// cloudScalerEnabled reports whether a card annotated for name is projected.
+// It is not when the portal does not exist (its creation triggers a Portal
+// reconcile that refills the bucket), is remote (its bucket mirrors the
+// remote portal), or has the cloudScaler feature disabled. reason says why.
+func cloudScalerEnabled(portals map[string]*sreportalv1alpha1.Portal, name string) (bool, string) {
+	portal, ok := portals[name]
+	switch {
+	case !ok:
+		return false, "portal not found"
+	case portal.Spec.Remote != nil:
+		return false, "portal is remote"
+	case !portal.Spec.Features.IsCloudScalerEnabled():
+		return false, "cloudScaler feature disabled"
+	default:
+		return true, ""
+	}
+}
+
+// fillFlowSteps joins the children of flow into view and returns them.
+func (r *Reconciler) fillFlowSteps(ctx context.Context, flow *unstructured.Unstructured, view *domainscaler.View) ([]objectRef, error) {
+	children, err := r.listFlowChildren(ctx, flow.GetName())
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]objectRef, 0, len(children))
+	for i := range children {
+		ref := objectRef{Kind: children[i].GetKind(), Name: children[i].GetName()}
+		r.rememberChild(ref, flow.GetName())
+		refs = append(refs, ref)
+	}
+	return refs, JoinFlowSteps(children, view, r.now())
 }
 
 func (r *Reconciler) listFlowChildren(ctx context.Context, flowName string) ([]unstructured.Unstructured, error) {
@@ -222,99 +324,130 @@ func (r *Reconciler) listFlowChildren(ctx context.Context, flowName string) ([]u
 	return FlowChildren(objects, flowName), nil
 }
 
+// listKind lists kind. A kind the cluster does not serve lists as empty.
 func (r *Reconciler) listKind(ctx context.Context, kind string) ([]unstructured.Unstructured, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: scalerGroup, Version: scalerVersion, Kind: kind + "List",
+		Group: APIGroup, Version: APIVersion, Kind: kind + "List",
 	})
-	if err := r.List(ctx, list); err != nil {
+	if err := r.reader.List(ctx, list); err != nil {
+		if meta.IsNoMatchError(err) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("list %s: %w", kind, err)
 	}
 	return list.Items, nil
 }
 
+// getWatched returns the first watched kind (K8s, Gcp, then Flow) that has
+// an object called name.
 func (r *Reconciler) getWatched(ctx context.Context, name string) (*unstructured.Unstructured, error) {
 	var notFound error
 	for _, kind := range watchedKinds {
 		obj := newUnstructured(kind)
-		err := r.Get(ctx, client.ObjectKey{Name: name}, obj)
+		err := r.reader.Get(ctx, client.ObjectKey{Name: name}, obj)
 		if err == nil {
 			return obj, nil
 		}
-		if !apierrors.IsNotFound(err) {
+		if !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
 			return nil, fmt.Errorf("get %s %s: %w", kind, name, err)
 		}
 		notFound = err
 	}
-	if notFound == nil {
-		notFound = apierrors.NewNotFound(schema.GroupResource{Group: scalerGroup, Resource: "scalers"}, name)
+	if notFound == nil || !apierrors.IsNotFound(notFound) {
+		notFound = apierrors.NewNotFound(schema.GroupResource{Group: APIGroup, Resource: "scalers"}, name)
 	}
 	return nil, notFound
 }
 
+// handleDelete removes kind/name (every kind when kind is empty) from the
+// local portal buckets. The card is removed first; then, for a Flow child,
+// its parent Flow is re-projected without the child, and, for a Flow, its
+// remembered children are re-projected (as standalone cards when they still
+// exist).
 func (r *Reconciler) handleDelete(ctx context.Context, kind, name string) error {
 	logger := log.FromContext(ctx)
 	kinds := watchedKinds
 	if kind != "" {
 		kinds = []string{kind}
 	}
+	local, _, err := r.localPortals(ctx)
+	if err != nil {
+		return err
+	}
 	for _, k := range kinds {
-		if k == KindK8s || k == KindGcp {
-			if parent, ok := r.lookupChildParent(k, name); ok {
-				r.forgetChild(k, name)
-				if _, err := r.projectFlowNamed(ctx, parent); err != nil {
+		logger.V(1).Info("scaler deleted, removing from store", "kind", k, "name", name)
+		if err := r.store.DeleteKindName(ctx, k, name, local); err != nil {
+			return fmt.Errorf("delete scaler %s/%s from store: %w", k, name, err)
+		}
+		ref := objectRef{Kind: k, Name: name}
+		if parent, ok := r.lookupChildParent(ref); ok {
+			r.forgetChild(ref)
+			if _, err := r.projectFlowNamed(ctx, parent, nil); err != nil {
+				return err
+			}
+		}
+		if k == KindFlow {
+			for _, child := range r.takeChildrenOf(name) {
+				if _, err := r.reconcileKind(ctx, child.Kind, child.Name); err != nil {
 					return err
 				}
 			}
 		}
-		logger.V(1).Info("scaler deleted, removing from store", "kind", k, "name", name)
-		if err := r.store.DeleteKindName(ctx, k, name); err != nil {
-			return fmt.Errorf("delete scaler %s/%s from store: %w", k, name, err)
-		}
-		r.forgetProjected(k, name)
 	}
 	return nil
 }
 
-func (r *Reconciler) rememberProjected(kind, name, portal string) {
+func (r *Reconciler) rememberChild(ref objectRef, parent string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.projected[objectRef{Kind: kind, Name: name}] = portal
+	r.childParent[ref] = parent
 }
 
-func (r *Reconciler) forgetProjected(kind, name string) {
+func (r *Reconciler) lookupChildParent(ref objectRef) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.projected, objectRef{Kind: kind, Name: name})
-}
-
-func (r *Reconciler) rememberChild(kind, name, parent string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.childParent[objectRef{Kind: kind, Name: name}] = parent
-}
-
-func (r *Reconciler) lookupChildParent(kind, name string) (string, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	parent, ok := r.childParent[objectRef{Kind: kind, Name: name}]
+	parent, ok := r.childParent[ref]
 	return parent, ok
 }
 
-func (r *Reconciler) forgetChild(kind, name string) {
+func (r *Reconciler) forgetChild(ref objectRef) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.childParent, objectRef{Kind: kind, Name: name})
+	delete(r.childParent, ref)
+}
+
+// takeChildrenOf forgets and returns the remembered children of flow.
+func (r *Reconciler) takeChildrenOf(flow string) []objectRef {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []objectRef
+	for ref, parent := range r.childParent {
+		if parent == flow {
+			out = append(out, ref)
+			delete(r.childParent, ref)
+		}
+	}
+	slices.SortFunc(out, func(a, b objectRef) int {
+		if c := strings.Compare(a.Kind, b.Kind); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out
 }
 
 func newUnstructured(kind string) *unstructured.Unstructured {
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: scalerGroup, Version: scalerVersion, Kind: kind,
+		Group: APIGroup, Version: APIVersion, Kind: kind,
 	})
 	return obj
 }
 
+// requeueAfter returns when to re-evaluate a card: at its next schedule
+// transition, at most requeueHorizon away (also when it has none), and one
+// second ahead when the transition is already due.
 func requeueAfter(next, now time.Time) time.Duration {
 	if next.IsZero() {
 		return requeueHorizon

@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { useParams } from "react-router";
 
+import { AlertTriangleIcon } from "lucide-react";
+
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { FilterBar, type ActiveFilter } from "@/components/FilterBar";
 import { PageRefreshButton } from "@/components/PageRefreshButton";
@@ -13,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useScalers } from "@/features/scaler/hooks/useScalers";
+import type { ScalerStateLabel } from "@/features/scaler/domain/scaler.types";
 import { ScalerList } from "@/features/scaler/ui/ScalerList";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +42,9 @@ export function ScalersPage() {
     hasFilters,
     clearAllFilters,
     refetch,
+    syncError,
+    lastSynced,
+    hasData,
   } = useScalers(portalName);
 
   const activeFilters = useMemo((): ActiveFilter[] => {
@@ -74,7 +80,7 @@ export function ScalersPage() {
         </h1>
         <div className="flex items-center gap-2 ml-auto flex-wrap justify-end">
           <PageRefreshButton onRefresh={() => void refetch()} isFetching={isFetching} />
-          {!isLoading && !error && (
+          {!isLoading && hasData && (
             <span className="text-muted-foreground text-sm font-mono">
               {hasFilters
                 ? `${filteredCount} / ${totalCount} scalers`
@@ -132,7 +138,7 @@ export function ScalersPage() {
         </Select>
         <Select
           value={stateFilter || ALL_VALUE}
-          onValueChange={(v) => setStateFilter(v === ALL_VALUE ? "" : v)}
+          onValueChange={(v) => setStateFilter(v === ALL_VALUE ? "" : (v as ScalerStateLabel))}
         >
           <SelectTrigger className="w-36" aria-label="Filter by state">
             <SelectValue placeholder="State" />
@@ -146,14 +152,36 @@ export function ScalersPage() {
         </Select>
       </FilterBar>
 
+      {/* A failed poll keeps the cached list visible below the alert. */}
       {error && <ErrorAlert title="Failed to load scalers" error={error} />}
 
-      {!error && (
+      {syncError && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-amber-700 dark:text-amber-400"
+        >
+          <AlertTriangleIcon className="size-5 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="font-medium text-sm">Scaler data may be incomplete</p>
+            <p className="text-xs mt-0.5 opacity-80 font-mono break-words">
+              {syncError}
+            </p>
+            {lastSynced && (
+              <p className="text-xs mt-0.5 opacity-80">
+                Last synced {new Date(lastSynced).toLocaleString()}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(!error || hasData) && (
         <ScalerList
           scalers={scalers}
           isLoading={isLoading}
           hasFilters={hasFilters}
           onClearFilters={clearAllFilters}
+          syncError={syncError}
         />
       )}
     </div>

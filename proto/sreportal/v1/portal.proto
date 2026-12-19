@@ -73,7 +73,8 @@ message PortalFeatures {
   // image_inventory enables the image inventory page for this portal
   bool image_inventory = 6;
 
-  // cloud_scaler enables the cloud scaler page for this portal
+  // cloud_scaler enables the KubeCloudScaler (Scalers) page, its read-store
+  // projection, and the ListScalers API for this portal
   bool cloud_scaler = 7;
 }
 

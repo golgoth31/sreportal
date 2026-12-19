@@ -29,6 +29,7 @@ Then open [http://localhost:8090](http://localhost:8090) in your browser.
 | `/:portalName/releases` | Displays release events for a given day (main portal only) |
 | `/:portalName/status` | Status page with components, incidents, and maintenance tabs |
 | `/:portalName/images` | Displays Docker image inventory grouped by registry |
+| `/:portalName/scalers` | Displays kubecloudscaler resources (K8s, Gcp, Flow) with schedules and status |
 | `/help` | MCP setup instructions (all MCP endpoints) and available tools |
 
 The root URL redirects to the `main` portal's links page. Each portal has its own DNS (links), Dashboard, Network Policies, and (when applicable) Releases and Alerts routes.
@@ -43,6 +44,7 @@ When viewing a portal, a left sidebar shows:
 - **Network Policies** — navigates to `/:portalName/netpol` (network flow graph)
 - **Status** — navigates to `/:portalName/status` (components, incidents, maintenances)
 - **Images** — navigates to `/:portalName/images` (image inventory grouped by registry)
+- **Scalers** — navigates to `/:portalName/scalers` (kubecloudscaler schedules and status)
 - **Alerts** — shown only if the portal has at least one Alertmanager resource; navigates to `/:portalName/alerts`
 
 ## Features
@@ -108,6 +110,18 @@ Features:
 - **Search**: filter by repository path
 - **Registry grouping**: collapsible cards per registry
 - **Per-image details**: short name, full repository/tag, tag type badge, and workload usage count
+
+### Scalers Page
+
+The Scalers page lists the kubecloudscaler resources routed to the selected portal, with one card per scaler (K8s, Gcp, or Flow). The list refreshes every 30 seconds.
+
+Features:
+- **Filters**: search by name, filter by kind and by state (`DOWN`, `UP`, `IDLE`), and a "failing only" toggle that keeps scalers with failed rows, a failing Flow step, or `Ready=False`
+- **Schedule**: current period state and the next change, formatted in the owning period's timezone; an `approx` marker appears when a once or grace period makes the prediction approximate
+- **Counts**: success and failed counts come from the server (a Flow sums its steps)
+- **Ready badge**: `Ready=False` shows a destructive badge with the reason (message in a tooltip); `Ready=Unknown` shows a muted badge. Flow steps show their own ready state
+- **Schedule error**: when periods cannot be evaluated (for example an invalid timezone), the card shows a "Schedule unparseable" warning instead of looking idle
+- **Sync error banner**: a warning above the list explains when data may be incomplete or stale (CRDs not installed, remote sync failed, remote portal without scalers) and shows when it was last synced. If a refresh fails, the last known list stays visible below the error
 
 ### Status Page
 

@@ -11,7 +11,8 @@ import (
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 )
 
-// PortalOf returns the portal annotation, or main when it is absent.
+// PortalOf returns the portal annotation, or main when it is absent. A Flow
+// child's own annotation is ignored: it follows its parent Flow.
 func PortalOf(obj *unstructured.Unstructured) string {
 	if v := obj.GetAnnotations()[adapter.PortalAnnotationKey]; v != "" {
 		return v
@@ -20,44 +21,39 @@ func PortalOf(obj *unstructured.Unstructured) string {
 }
 
 // FlowParentName reports the Flow parent when obj is a Flow child.
-// A child is an object whose controller ownerRef has kind Flow and
-// apiGroup kubecloudscaler.cloud.
+//
+// A controller ownerRef of kind Flow in the kubecloudscaler.cloud API group
+// names the parent. Otherwise a non-empty "flow" label does. An ownerRef of
+// kind Flow from another API group is ignored, so the label still applies.
+// Every caller (the reconciler, FlowChildren and the Portal refill) uses this
+// one rule, so a child is never both a Flow step and a standalone card.
 func FlowParentName(obj *unstructured.Unstructured) (string, bool) {
-	ref := metav1.GetControllerOf(obj)
-	if ref == nil {
-		return "", false
+	if ref := metav1.GetControllerOf(obj); ref != nil &&
+		ref.Kind == KindFlow && apiGroup(ref.APIVersion) == APIGroup && ref.Name != "" {
+		return ref.Name, true
 	}
-	if ref.Kind != KindFlow {
-		return "", false
+	if name := obj.GetLabels()[flowLabel]; name != "" {
+		return name, true
 	}
-	if apiGroup(ref.APIVersion) != scalerGroup {
-		return "", false
-	}
-	return ref.Name, true
+	return "", false
 }
 
-// FlowChildren returns the children of flowName. Controller ownerRefs win;
-// the flow label is used only when no owned child matches.
+// FlowChildren returns the objects whose FlowParentName is flowName.
 func FlowChildren(objects []unstructured.Unstructured, flowName string) []unstructured.Unstructured {
-	var owned, labeled []unstructured.Unstructured
+	var children []unstructured.Unstructured
 	for i := range objects {
-		obj := objects[i]
-		if parent, ok := FlowParentName(&obj); ok && parent == flowName {
-			owned = append(owned, obj)
-			continue
-		}
-		if obj.GetLabels()[flowLabel] == flowName {
-			labeled = append(labeled, obj)
+		if parent, ok := FlowParentName(&objects[i]); ok && parent == flowName {
+			children = append(children, objects[i])
 		}
 	}
-	if len(owned) > 0 {
-		return owned
-	}
-	return labeled
+	return children
 }
 
 // JoinFlowSteps fills Flow steps from children when status.resources is
 // absent, and attaches child failures when steps are already present.
+//
+// A step matches a child by stepName: the child's "resource" label, else its
+// object name. A step with no matching child keeps its reported counts.
 func JoinFlowSteps(children []unstructured.Unstructured, view *domainscaler.View, now time.Time) error {
 	if view.Steps != nil {
 		return attachChildFailures(children, view, now)
@@ -89,9 +85,7 @@ func attachChildFailures(children []unstructured.Unstructured, view *domainscale
 			return err
 		}
 		view.Steps[i].Failed = decoded.Failed
-		if n := int32(len(decoded.Failed)); n > view.Steps[i].FailedCount { //nolint:gosec // status row counts fit in int32
-			view.Steps[i].FailedCount = n
-		}
+		view.Steps[i].FailedCount = view.Steps[i].FailedTotal()
 	}
 	return nil
 }
@@ -101,6 +95,8 @@ func apiGroup(apiVersion string) string {
 	return group
 }
 
+// stepName is the Flow step name of a child: its "resource" label, else its
+// object name.
 func stepName(obj *unstructured.Unstructured) string {
 	if name := obj.GetLabels()[resourceLabel]; name != "" {
 		return name

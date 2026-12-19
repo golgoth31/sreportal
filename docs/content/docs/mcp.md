@@ -67,7 +67,7 @@ Base URL: `http://<sreportal-host>:8090`.
 
 | Tool | Description | Parameters |
 |------|-------------|------------|
-| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards projected for a portal. Returns current period, ready status, success and failure rows, and Flow steps | `portal`, `search`, `kind`, `failing_only` (all optional) |
+| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards projected for a portal. Returns current period, ready status, success and failure rows, Flow steps, schedule errors, and the portal's last sync time and sync error. Returns nothing when the portal has `cloudScaler` disabled | `portal` (defaults to `main`), `search`, `kind`, `failing_only` (all optional). `failing_only` keeps scalers with failed rows, a Flow step with failures, or a Ready condition of `False` |
 
 ## Setup
 

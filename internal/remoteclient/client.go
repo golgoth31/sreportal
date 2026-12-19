@@ -20,6 +20,7 @@ package remoteclient
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -582,9 +583,18 @@ func (c *Client) doFetchImages(ctx context.Context, baseURL string, portalName s
 	return &ImagesFetchResult{Images: images}, nil
 }
 
+// ErrScalersUnsupported is returned (wrapped) by FetchScalers when the
+// remote portal does not serve the ScalerService, as on an sreportal release
+// older than the Scalers page.
+var ErrScalersUnsupported = errors.New("remote portal does not serve scalers")
+
 // FetchScalers fetches the scaler list of a remote portal via the
-// ScalerService Connect API. The portalName parameter filters scalers by portal
-// on the remote side.
+// ScalerService Connect API. portalName selects the remote portal's bucket;
+// the list is empty when the cloudScaler feature is disabled there.
+//
+// Errors that a retry cannot fix (connect codes Unimplemented, NotFound,
+// PermissionDenied, Unauthenticated, InvalidArgument) are returned at once.
+// Unimplemented wraps ErrScalersUnsupported.
 func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) ([]domainscaler.View, error) {
 	var lastErr error
 
@@ -601,6 +611,13 @@ func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) (
 		result, err := c.doFetchScalers(ctx, baseURL, portalName)
 		if err == nil {
 			return result, nil
+		}
+		switch connect.CodeOf(err) {
+		case connect.CodeUnimplemented:
+			return nil, fmt.Errorf("%w: %w", ErrScalersUnsupported, err)
+		case connect.CodeNotFound, connect.CodePermissionDenied,
+			connect.CodeUnauthenticated, connect.CodeInvalidArgument:
+			return nil, err
 		}
 		lastErr = err
 	}
@@ -620,15 +637,21 @@ func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string)
 
 	views := make([]domainscaler.View, 0, len(resp.Scalers))
 	for _, in := range resp.Scalers {
+		// A nil entry reaches the wire as an empty message: skip entries
+		// that cannot be keyed.
+		if in == nil || in.Kind == "" || in.Name == "" {
+			continue
+		}
 		views = append(views, scalerFromProto(in))
 	}
 	return views, nil
 }
 
+// scalerFromProto maps a remote card. Derived fields (failing, card counts,
+// period approximate) are recomputed locally and ignored here. A Flow always
+// gets a non-nil Steps slice: proto cannot tell an empty list from an absent
+// one, and a projected Flow always has its steps joined.
 func scalerFromProto(in *sreportalv1.Scaler) domainscaler.View {
-	if in == nil {
-		return domainscaler.View{}
-	}
 	view := domainscaler.View{
 		Portal:             in.Portal,
 		Kind:               in.Kind,
@@ -644,18 +667,23 @@ func scalerFromProto(in *sreportalv1.Scaler) domainscaler.View {
 			Reason:  in.ReadyReason,
 			Message: in.ReadyMessage,
 		},
-		PeriodType:        in.PeriodType,
-		PeriodName:        in.PeriodName,
-		InWindow:          in.InWindow,
-		ResourceTypes:     append([]string(nil), in.ResourceTypes...),
-		Namespaces:        append([]string(nil), in.Namespaces...),
-		ExcludeNamespaces: append([]string(nil), in.ExcludeNamespaces...),
-		ProjectID:         in.ProjectId,
-		Region:            in.Region,
-		Periods:           periodsFromProto(in.Periods),
-		Success:           resourcesFromProto(in.Success),
-		Failed:            resourcesFromProto(in.Failed),
-		Steps:             stepsFromProto(in.Steps),
+		PeriodType:             in.PeriodType,
+		PeriodName:             in.PeriodName,
+		NextTransitionTimezone: in.NextTransitionTimezone,
+		InWindow:               in.InWindow,
+		ScheduleError:          in.ScheduleError,
+		ResourceTypes:          cloneStrings(in.ResourceTypes),
+		Namespaces:             cloneStrings(in.Namespaces),
+		ExcludeNamespaces:      cloneStrings(in.ExcludeNamespaces),
+		ProjectID:              in.ProjectId,
+		Region:                 in.Region,
+		Periods:                periodsFromProto(in.Periods),
+		Success:                resourcesFromProto(in.Success),
+		Failed:                 resourcesFromProto(in.Failed),
+		Steps:                  stepsFromProto(in.Steps),
+	}
+	if view.Kind == domainscaler.KindFlow && view.Steps == nil {
+		view.Steps = []domainscaler.Step{}
 	}
 	if in.LastTransition != nil {
 		view.LastTransition = in.LastTransition.AsTime()
@@ -666,8 +694,16 @@ func scalerFromProto(in *sreportalv1.Scaler) domainscaler.View {
 	return view
 }
 
+// cloneStrings copies in, keeping nil for an empty list.
+func cloneStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]string(nil), in...)
+}
+
 func periodsFromProto(in []*sreportalv1.ScalerPeriod) []domainscaler.PeriodWindow {
-	if in == nil {
+	if len(in) == 0 {
 		return nil
 	}
 	out := make([]domainscaler.PeriodWindow, 0, len(in))
@@ -680,20 +716,19 @@ func periodsFromProto(in []*sreportalv1.ScalerPeriod) []domainscaler.PeriodWindo
 			Type:        p.Type,
 			Timezone:    p.Timezone,
 			Recurring:   p.Recurring,
-			Days:        append([]string(nil), p.Days...),
+			Days:        cloneStrings(p.Days),
 			Start:       p.Start,
 			End:         p.End,
 			Once:        p.Once,
 			Reverse:     p.Reverse,
 			GracePeriod: p.GracePeriod,
-			Approximate: p.Approximate,
 		})
 	}
 	return out
 }
 
 func resourcesFromProto(in []*sreportalv1.ScalerResource) []domainscaler.ResourceResult {
-	if in == nil {
+	if len(in) == 0 {
 		return nil
 	}
 	out := make([]domainscaler.ResourceResult, 0, len(in))
@@ -712,7 +747,7 @@ func resourcesFromProto(in []*sreportalv1.ScalerResource) []domainscaler.Resourc
 }
 
 func stepsFromProto(in []*sreportalv1.ScalerStep) []domainscaler.Step {
-	if in == nil {
+	if len(in) == 0 {
 		return nil
 	}
 	out := make([]domainscaler.Step, 0, len(in))

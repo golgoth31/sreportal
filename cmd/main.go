@@ -777,14 +777,20 @@ func main() {
 		setupLog.Error(err, "unable to create discovery client for scaler CRDs")
 		os.Exit(1)
 	}
-	if scalerctrl.CRDAvailable(discoClient) {
-		scalerReconciler := scalerctrl.NewReconciler(mgr.GetClient(), scalerStore, portalNamespace)
-		if err := scalerReconciler.SetupWithManager(mgr); err != nil {
-			setupLog.Error(err, "unable to create controller", "controller", "Scaler")
-			os.Exit(1)
-		}
-	} else {
-		setupLog.Info("kubecloudscaler CRD k8s.kubecloudscaler.cloud is not served; scaler controller not started")
+	// Scaler controllers are set up per served kubecloudscaler kind by a
+	// Runnable that polls discovery, so installing kubecloudscaler after
+	// sreportal needs no restart (the manager starts controllers added
+	// after it started).
+	scalerReconciler := scalerctrl.NewReconciler(mgr.GetClient(), scalerStore, portalNamespace)
+	if err := mgr.Add(&scalerctrl.CRDWatcher{
+		Discovery: discoClient,
+		Setup: func(kinds []string) error {
+			return scalerReconciler.SetupWithManager(mgr, kinds)
+		},
+		Interval: time.Minute,
+	}); err != nil {
+		setupLog.Error(err, "unable to add scaler CRD watcher")
+		os.Exit(1)
 	}
 	// nolint:goconst
 	if os.Getenv("ENABLE_WEBHOOKS") != "false" {
@@ -880,7 +886,7 @@ func main() {
 		netpolMcpServer := mcp.NewNetpolServer(flowGraphStore)
 		statusMcpServer := mcp.NewStatusServer(componentStore, maintenanceStore, incidentStore)
 		imageMcpServer := mcp.NewImageServer(imageStore)
-		scalerMcpServer := mcp.NewScalerServer(scalerStore)
+		scalerMcpServer := mcp.NewScalerServer(scalerStore, portalStore)
 
 		switch mcpTransport {
 		case "stdio":

@@ -12,28 +12,37 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file sreportal/v1/scaler.proto.
  */
 export const file_sreportal_v1_scaler: GenFile = /*@__PURE__*/
-  fileDesc("ChlzcmVwb3J0YWwvdjEvc2NhbGVyLnByb3RvEgxzcmVwb3J0YWwudjEiWAoSTGlzdFNjYWxlcnNSZXF1ZXN0Eg4KBnBvcnRhbBgBIAEoCRIOCgZzZWFyY2gYAiABKAkSDAoEa2luZBgDIAEoCRIUCgxmYWlsaW5nX29ubHkYBCABKAgiPAoTTGlzdFNjYWxlcnNSZXNwb25zZRIlCgdzY2FsZXJzGAEgAygLMhQuc3JlcG9ydGFsLnYxLlNjYWxlciLWBQoGU2NhbGVyEg4KBnBvcnRhbBgBIAEoCRIMCgRraW5kGAIgASgJEgwKBG5hbWUYAyABKAkSCwoDdWlkGAQgASgJEg8KB2RyeV9ydW4YBSABKAgSDQoFc3RhbGUYBiABKAgSEwoLYXBwcm94aW1hdGUYByABKAgSEgoKZ2VuZXJhdGlvbhgIIAEoAxIbChNvYnNlcnZlZF9nZW5lcmF0aW9uGAkgASgDEg0KBXJlYWR5GAogASgJEhQKDHJlYWR5X3JlYXNvbhgLIAEoCRIVCg1yZWFkeV9tZXNzYWdlGAwgASgJEhMKC3BlcmlvZF90eXBlGA0gASgJEhMKC3BlcmlvZF9uYW1lGA4gASgJEjMKD2xhc3RfdHJhbnNpdGlvbhgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoPbmV4dF90cmFuc2l0aW9uGBAgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglpbl93aW5kb3cYESABKAgSFgoOcmVzb3VyY2VfdHlwZXMYEiADKAkSEgoKbmFtZXNwYWNlcxgTIAMoCRIaChJleGNsdWRlX25hbWVzcGFjZXMYFCADKAkSEgoKcHJvamVjdF9pZBgVIAEoCRIOCgZyZWdpb24YFiABKAkSKwoHcGVyaW9kcxgXIAMoCzIaLnNyZXBvcnRhbC52MS5TY2FsZXJQZXJpb2QSLQoHc3VjY2VzcxgYIAMoCzIcLnNyZXBvcnRhbC52MS5TY2FsZXJSZXNvdXJjZRIsCgZmYWlsZWQYGSADKAsyHC5zcmVwb3J0YWwudjEuU2NhbGVyUmVzb3VyY2USJwoFc3RlcHMYGiADKAsyGC5zcmVwb3J0YWwudjEuU2NhbGVyU3RlcBIVCg1zdWNjZXNzX2NvdW50GBsgASgFEhQKDGZhaWxlZF9jb3VudBgcIAEoBSLDAQoMU2NhbGVyUGVyaW9kEgwKBG5hbWUYASABKAkSDAoEdHlwZRgCIAEoCRIQCgh0aW1lem9uZRgDIAEoCRIRCglyZWN1cnJpbmcYBCABKAgSDAoEZGF5cxgFIAMoCRINCgVzdGFydBgGIAEoCRILCgNlbmQYByABKAkSDAoEb25jZRgIIAEoCBIPCgdyZXZlcnNlGAkgASgIEhQKDGdyYWNlX3BlcmlvZBgKIAEoCRITCgthcHByb3hpbWF0ZRgLIAEoCCJPCg5TY2FsZXJSZXNvdXJjZRIMCgRraW5kGAEgASgJEhEKCW5hbWVzcGFjZRgCIAEoCRIMCgRuYW1lGAMgASgJEg4KBmRldGFpbBgEIAEoCSK8AQoKU2NhbGVyU3RlcBIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAkSEwoLcGVyaW9kX3R5cGUYAyABKAkSEwoLcGVyaW9kX25hbWUYBCABKAkSDQoFcmVhZHkYBSABKAkSFQoNc3VjY2Vzc19jb3VudBgGIAEoBRIUCgxmYWlsZWRfY291bnQYByABKAUSLAoGZmFpbGVkGAggAygLMhwuc3JlcG9ydGFsLnYxLlNjYWxlclJlc291cmNlMmMKDVNjYWxlclNlcnZpY2USUgoLTGlzdFNjYWxlcnMSIC5zcmVwb3J0YWwudjEuTGlzdFNjYWxlcnNSZXF1ZXN0GiEuc3JlcG9ydGFsLnYxLkxpc3RTY2FsZXJzUmVzcG9uc2VCuwEKEGNvbS5zcmVwb3J0YWwudjFCC1NjYWxlclByb3RvUAFaSWdpdGh1Yi5jb20vZ29sZ290aDMxL3NyZXBvcnRhbC9pbnRlcm5hbC9ncnBjL2dlbi9zcmVwb3J0YWwvdjE7c3JlcG9ydGFsdjGiAgNTWFiqAgxTcmVwb3J0YWwuVjHKAgxTcmVwb3J0YWxcVjHiAhhTcmVwb3J0YWxcVjFcR1BCTWV0YWRhdGHqAg1TcmVwb3J0YWw6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChlzcmVwb3J0YWwvdjEvc2NhbGVyLnByb3RvEgxzcmVwb3J0YWwudjEiWAoSTGlzdFNjYWxlcnNSZXF1ZXN0Eg4KBnBvcnRhbBgBIAEoCRIOCgZzZWFyY2gYAiABKAkSDAoEa2luZBgDIAEoCRIUCgxmYWlsaW5nX29ubHkYBCABKAgigQEKE0xpc3RTY2FsZXJzUmVzcG9uc2USJQoHc2NhbGVycxgBIAMoCzIULnNyZXBvcnRhbC52MS5TY2FsZXISEgoKc3luY19lcnJvchgCIAEoCRIvCgtsYXN0X3N5bmNlZBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAioQYKBlNjYWxlchIOCgZwb3J0YWwYASABKAkSDAoEa2luZBgCIAEoCRIMCgRuYW1lGAMgASgJEgsKA3VpZBgEIAEoCRIPCgdkcnlfcnVuGAUgASgIEg0KBXN0YWxlGAYgASgIEhMKC2FwcHJveGltYXRlGAcgASgIEhIKCmdlbmVyYXRpb24YCCABKAMSGwoTb2JzZXJ2ZWRfZ2VuZXJhdGlvbhgJIAEoAxINCgVyZWFkeRgKIAEoCRIUCgxyZWFkeV9yZWFzb24YCyABKAkSFQoNcmVhZHlfbWVzc2FnZRgMIAEoCRITCgtwZXJpb2RfdHlwZRgNIAEoCRITCgtwZXJpb2RfbmFtZRgOIAEoCRIzCg9sYXN0X3RyYW5zaXRpb24YDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjMKD25leHRfdHJhbnNpdGlvbhgQIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJaW5fd2luZG93GBEgASgIEhYKDnJlc291cmNlX3R5cGVzGBIgAygJEhIKCm5hbWVzcGFjZXMYEyADKAkSGgoSZXhjbHVkZV9uYW1lc3BhY2VzGBQgAygJEhIKCnByb2plY3RfaWQYFSABKAkSDgoGcmVnaW9uGBYgASgJEisKB3BlcmlvZHMYFyADKAsyGi5zcmVwb3J0YWwudjEuU2NhbGVyUGVyaW9kEi0KB3N1Y2Nlc3MYGCADKAsyHC5zcmVwb3J0YWwudjEuU2NhbGVyUmVzb3VyY2USLAoGZmFpbGVkGBkgAygLMhwuc3JlcG9ydGFsLnYxLlNjYWxlclJlc291cmNlEicKBXN0ZXBzGBogAygLMhguc3JlcG9ydGFsLnYxLlNjYWxlclN0ZXASFQoNc3VjY2Vzc19jb3VudBgbIAEoBRIUCgxmYWlsZWRfY291bnQYHCABKAUSFgoOc2NoZWR1bGVfZXJyb3IYHSABKAkSDwoHZmFpbGluZxgeIAEoCBIgChhuZXh0X3RyYW5zaXRpb25fdGltZXpvbmUYHyABKAkiwwEKDFNjYWxlclBlcmlvZBIMCgRuYW1lGAEgASgJEgwKBHR5cGUYAiABKAkSEAoIdGltZXpvbmUYAyABKAkSEQoJcmVjdXJyaW5nGAQgASgIEgwKBGRheXMYBSADKAkSDQoFc3RhcnQYBiABKAkSCwoDZW5kGAcgASgJEgwKBG9uY2UYCCABKAgSDwoHcmV2ZXJzZRgJIAEoCBIUCgxncmFjZV9wZXJpb2QYCiABKAkSEwoLYXBwcm94aW1hdGUYCyABKAgiTwoOU2NhbGVyUmVzb3VyY2USDAoEa2luZBgBIAEoCRIRCgluYW1lc3BhY2UYAiABKAkSDAoEbmFtZRgDIAEoCRIOCgZkZXRhaWwYBCABKAkivAEKClNjYWxlclN0ZXASDAoEbmFtZRgBIAEoCRIMCgRraW5kGAIgASgJEhMKC3BlcmlvZF90eXBlGAMgASgJEhMKC3BlcmlvZF9uYW1lGAQgASgJEg0KBXJlYWR5GAUgASgJEhUKDXN1Y2Nlc3NfY291bnQYBiABKAUSFAoMZmFpbGVkX2NvdW50GAcgASgFEiwKBmZhaWxlZBgIIAMoCzIcLnNyZXBvcnRhbC52MS5TY2FsZXJSZXNvdXJjZTJjCg1TY2FsZXJTZXJ2aWNlElIKC0xpc3RTY2FsZXJzEiAuc3JlcG9ydGFsLnYxLkxpc3RTY2FsZXJzUmVxdWVzdBohLnNyZXBvcnRhbC52MS5MaXN0U2NhbGVyc1Jlc3BvbnNlQrsBChBjb20uc3JlcG9ydGFsLnYxQgtTY2FsZXJQcm90b1ABWklnaXRodWIuY29tL2dvbGdvdGgzMS9zcmVwb3J0YWwvaW50ZXJuYWwvZ3JwYy9nZW4vc3JlcG9ydGFsL3YxO3NyZXBvcnRhbHYxogIDU1hYqgIMU3JlcG9ydGFsLlYxygIMU3JlcG9ydGFsXFYx4gIYU3JlcG9ydGFsXFYxXEdQQk1ldGFkYXRh6gINU3JlcG9ydGFsOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message sreportal.v1.ListScalersRequest
  */
 export type ListScalersRequest = Message<"sreportal.v1.ListScalersRequest"> & {
   /**
+   * portal is the portal name whose scalers are listed (required; "main" for
+   * the default portal).
+   *
    * @generated from field: string portal = 1;
    */
   portal: string;
 
   /**
+   * search keeps scalers whose name contains this value (case-insensitive).
+   *
    * @generated from field: string search = 2;
    */
   search: string;
 
   /**
+   * kind keeps scalers of this exact kind: "K8s", "Gcp", or "Flow".
+   *
    * @generated from field: string kind = 3;
    */
   kind: string;
 
   /**
+   * failing_only keeps scalers with failing = true.
+   *
    * @generated from field: bool failing_only = 4;
    */
   failingOnly: boolean;
@@ -54,6 +63,23 @@ export type ListScalersResponse = Message<"sreportal.v1.ListScalersResponse"> & 
    * @generated from field: repeated sreportal.v1.Scaler scalers = 1;
    */
   scalers: Scaler[];
+
+  /**
+   * sync_error explains why the list may be incomplete or stale: the
+   * kubecloudscaler CRDs are not installed, or the last remote sync failed.
+   * Empty when the last sync succeeded.
+   *
+   * @generated from field: string sync_error = 2;
+   */
+  syncError: string;
+
+  /**
+   * last_synced is when the portal's scaler list was last refreshed
+   * successfully. Unset when it never was.
+   *
+   * @generated from field: google.protobuf.Timestamp last_synced = 3;
+   */
+  lastSynced?: Timestamp | undefined;
 };
 
 /**
@@ -75,6 +101,8 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
   portal: string;
 
   /**
+   * kind is "K8s", "Gcp", or "Flow".
+   *
    * @generated from field: string kind = 2;
    */
   kind: string;
@@ -95,11 +123,16 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
   dryRun: boolean;
 
   /**
+   * stale is true when status.observedGeneration is below metadata.generation.
+   *
    * @generated from field: bool stale = 6;
    */
   stale: boolean;
 
   /**
+   * approximate is true when a once or gracePeriod period makes the schedule
+   * prediction approximate.
+   *
    * @generated from field: bool approximate = 7;
    */
   approximate: boolean;
@@ -115,6 +148,9 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
   observedGeneration: bigint;
 
   /**
+   * ready is the Ready condition status: "True", "False", "Unknown", or empty
+   * when unknown.
+   *
    * @generated from field: string ready = 10;
    */
   ready: string;
@@ -130,6 +166,8 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
   readyMessage: string;
 
   /**
+   * period_type is "up", "down", or "noaction".
+   *
    * @generated from field: string period_type = 13;
    */
   periodType: string;
@@ -150,6 +188,9 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
   nextTransition?: Timestamp | undefined;
 
   /**
+   * in_window is true when a period is active. For a reverse period, that
+   * means now is outside its window.
+   *
    * @generated from field: bool in_window = 17;
    */
   inWindow: boolean;
@@ -200,6 +241,8 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
   steps: ScalerStep[];
 
   /**
+   * success_count and failed_count are the card counts. A Flow sums its steps.
+   *
    * @generated from field: int32 success_count = 27;
    */
   successCount: number;
@@ -208,6 +251,30 @@ export type Scaler = Message<"sreportal.v1.Scaler"> & {
    * @generated from field: int32 failed_count = 28;
    */
   failedCount: number;
+
+  /**
+   * schedule_error is set when the periods could not be evaluated (bad
+   * timezone, time format, or day). Schedule fields are then empty.
+   *
+   * @generated from field: string schedule_error = 29;
+   */
+  scheduleError: string;
+
+  /**
+   * failing is true when the scaler has failed rows, a failing step, or a
+   * Ready condition of "False".
+   *
+   * @generated from field: bool failing = 30;
+   */
+  failing: boolean;
+
+  /**
+   * next_transition_timezone is the IANA timezone of the period that owns
+   * next_transition; empty means UTC.
+   *
+   * @generated from field: string next_transition_timezone = 31;
+   */
+  nextTransitionTimezone: string;
 };
 
 /**
@@ -227,21 +294,30 @@ export type ScalerPeriod = Message<"sreportal.v1.ScalerPeriod"> & {
   name: string;
 
   /**
+   * type is "up", "down", or "noaction".
+   *
    * @generated from field: string type = 2;
    */
   type: string;
 
   /**
+   * timezone is an IANA name; empty means UTC.
+   *
    * @generated from field: string timezone = 3;
    */
   timezone: string;
 
   /**
+   * recurring selects HH:MM start/end on days; otherwise start and end are
+   * fixed "YYYY-MM-DD HH:MM:SS" instants.
+   *
    * @generated from field: bool recurring = 4;
    */
   recurring: boolean;
 
   /**
+   * days holds "mon".."sun" or "all"; empty means every day.
+   *
    * @generated from field: repeated string days = 5;
    */
   days: string[];
@@ -341,6 +417,8 @@ export type ScalerStep = Message<"sreportal.v1.ScalerStep"> & {
   periodName: string;
 
   /**
+   * ready is the step's Ready condition status, as on Scaler.ready.
+   *
    * @generated from field: string ready = 5;
    */
   ready: string;
@@ -369,6 +447,8 @@ export const ScalerStepSchema: GenMessage<ScalerStep> = /*@__PURE__*/
   messageDesc(file_sreportal_v1_scaler, 5);
 
 /**
+ * ScalerService lists the kubecloudscaler resources projected for a portal.
+ *
  * @generated from service sreportal.v1.ScalerService
  */
 export const ScalerService: GenService<{

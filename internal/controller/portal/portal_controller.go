@@ -82,7 +82,6 @@ func (r *PortalReconciler) SetScalerWriter(w domainscaler.Writer) {
 func NewPortalReconciler(c client.Client, scheme *runtime.Scheme, cache *remoteclient.Cache, operatorConfig *config.OperatorConfig) *PortalReconciler {
 	handlers := []reconciler.Handler[*sreportalv1alpha1.Portal, portalchain.ChainData]{
 		portalchain.NewCleanupDisabledFeaturesHandler(c),
-		portalchain.NewSyncScalersHandler(c, cache),
 		portalchain.NewEnsureLocalResourcesHandler(c, scheme),
 		portalchain.NewEnsureMainDNSHandler(c, scheme, operatorConfig),
 		portalchain.NewBuildRemoteClientHandler(c, cache),
@@ -92,6 +91,7 @@ func NewPortalReconciler(c client.Client, scheme *runtime.Scheme, cache *remotec
 		portalchain.NewSyncRemoteAlertmanagerHandler(c, scheme),
 		portalchain.NewSyncRemoteNetworkFlowsHandler(c, scheme),
 		portalchain.NewSyncRemoteImageInventoryHandler(c, scheme),
+		portalchain.NewSyncScalersHandler(c),
 		portalchain.NewUpdateStatusHandler(c),
 	}
 

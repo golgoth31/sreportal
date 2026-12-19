@@ -4,39 +4,61 @@ package sreportal.v1;
 
 import "google/protobuf/timestamp.proto";
 
+// ScalerService lists the kubecloudscaler resources projected for a portal.
 service ScalerService {
   rpc ListScalers(ListScalersRequest) returns (ListScalersResponse);
 }
 
 message ListScalersRequest {
+  // portal is the portal name whose scalers are listed (required; "main" for
+  // the default portal).
   string portal = 1;
+  // search keeps scalers whose name contains this value (case-insensitive).
   string search = 2;
+  // kind keeps scalers of this exact kind: "K8s", "Gcp", or "Flow".
   string kind = 3;
+  // failing_only keeps scalers with failing = true.
   bool failing_only = 4;
 }
 
 message ListScalersResponse {
   repeated Scaler scalers = 1;
+  // sync_error explains why the list may be incomplete or stale: the
+  // kubecloudscaler CRDs are not installed, or the last remote sync failed.
+  // Empty when the last sync succeeded.
+  string sync_error = 2;
+  // last_synced is when the portal's scaler list was last refreshed
+  // successfully. Unset when it never was.
+  google.protobuf.Timestamp last_synced = 3;
 }
 
 // Scaler is one projected kubecloudscaler card.
 message Scaler {
   string portal = 1;
+  // kind is "K8s", "Gcp", or "Flow".
   string kind = 2;
   string name = 3;
   string uid = 4;
   bool dry_run = 5;
+  // stale is true when status.observedGeneration is below metadata.generation.
   bool stale = 6;
+  // approximate is true when a once or gracePeriod period makes the schedule
+  // prediction approximate.
   bool approximate = 7;
   int64 generation = 8;
   int64 observed_generation = 9;
+  // ready is the Ready condition status: "True", "False", "Unknown", or empty
+  // when unknown.
   string ready = 10;
   string ready_reason = 11;
   string ready_message = 12;
+  // period_type is "up", "down", or "noaction".
   string period_type = 13;
   string period_name = 14;
   google.protobuf.Timestamp last_transition = 15;
   google.protobuf.Timestamp next_transition = 16;
+  // in_window is true when a period is active. For a reverse period, that
+  // means now is outside its window.
   bool in_window = 17;
   repeated string resource_types = 18;
   repeated string namespaces = 19;
@@ -47,15 +69,30 @@ message Scaler {
   repeated ScalerResource success = 24;
   repeated ScalerResource failed = 25;
   repeated ScalerStep steps = 26;
+  // success_count and failed_count are the card counts. A Flow sums its steps.
   int32 success_count = 27;
   int32 failed_count = 28;
+  // schedule_error is set when the periods could not be evaluated (bad
+  // timezone, time format, or day). Schedule fields are then empty.
+  string schedule_error = 29;
+  // failing is true when the scaler has failed rows, a failing step, or a
+  // Ready condition of "False".
+  bool failing = 30;
+  // next_transition_timezone is the IANA timezone of the period that owns
+  // next_transition; empty means UTC.
+  string next_transition_timezone = 31;
 }
 
 message ScalerPeriod {
   string name = 1;
+  // type is "up", "down", or "noaction".
   string type = 2;
+  // timezone is an IANA name; empty means UTC.
   string timezone = 3;
+  // recurring selects HH:MM start/end on days; otherwise start and end are
+  // fixed "YYYY-MM-DD HH:MM:SS" instants.
   bool recurring = 4;
+  // days holds "mon".."sun" or "all"; empty means every day.
   repeated string days = 5;
   string start = 6;
   string end = 7;
@@ -77,6 +114,7 @@ message ScalerStep {
   string kind = 2;
   string period_type = 3;
   string period_name = 4;
+  // ready is the step's Ready condition status, as on Scaler.ready.
   string ready = 5;
   int32 success_count = 6;
   int32 failed_count = 7;

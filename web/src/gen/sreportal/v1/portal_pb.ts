@@ -187,7 +187,8 @@ export type PortalFeatures = Message<"sreportal.v1.PortalFeatures"> & {
   imageInventory: boolean;
 
   /**
-   * cloud_scaler enables the cloud scaler page for this portal
+   * cloud_scaler enables the KubeCloudScaler (Scalers) page, its read-store
+   * projection, and the ListScalers API for this portal
    *
    * @generated from field: bool cloud_scaler = 7;
    */

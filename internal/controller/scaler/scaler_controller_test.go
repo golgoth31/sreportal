@@ -8,8 +8,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/discovery/fake"
-	kubefake "k8s.io/client-go/kubernetes/fake"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -54,7 +52,7 @@ func TestAnnotationRoutesPortal(t *testing.T) {
 
 	store := scalerreadstore.NewStore()
 	obj := k8sScaler(standaloneK8s, map[string]string{portalAnnotation: portalProd})
-	r := newTestReconciler(t, store, mainPortal(), obj)
+	r := newTestReconciler(t, store, mainPortal(), localPortal(portalProd, true), obj)
 	reconcileName(t, r, standaloneK8s)
 
 	if got := listPortal(t, store, portalMain); len(got) != 0 {
@@ -93,32 +91,6 @@ func TestFlowChildIsNotATopLevelCard(t *testing.T) {
 	}
 	if len(flowView.Steps) != 1 || flowView.Steps[0].Name != stepApps {
 		t.Errorf("Flow steps = %+v, want one step named %s", flowView.Steps, stepApps)
-	}
-}
-
-func TestMissingCRDSkipsController(t *testing.T) {
-	t.Parallel()
-
-	disco := kubefake.NewClientset().Discovery()
-	if CRDAvailable(disco) {
-		t.Fatal("CRDAvailable = true, want false when k8s.kubecloudscaler.cloud is not served")
-	}
-}
-
-func TestCRDAvailableWhenServed(t *testing.T) {
-	t.Parallel()
-
-	cs := kubefake.NewClientset()
-	disco := cs.Discovery().(*fake.FakeDiscovery)
-	disco.Resources = []*metav1.APIResourceList{{
-		GroupVersion: scalerAPI,
-		APIResources: []metav1.APIResource{{Name: "k8s"}},
-	}}
-	if !CRDAvailable(disco) {
-		t.Fatal("CRDAvailable = false, want true when k8s is served")
-	}
-	if CRDAvailable(nil) {
-		t.Fatal("CRDAvailable(nil) = true, want false")
 	}
 }
 
@@ -191,7 +163,7 @@ func TestAnnotationMoveWithoutProjectedMap(t *testing.T) {
 	}
 
 	obj := k8sScaler(standaloneK8s, nil)
-	r := newTestReconciler(t, store, mainPortal(), obj)
+	r := newTestReconciler(t, store, mainPortal(), localPortal(portalProd, true), obj)
 	reconcileName(t, r, standaloneK8s)
 
 	if got := listPortal(t, store, portalProd); len(got) != 0 {
@@ -411,6 +383,23 @@ func listPortal(t *testing.T, store *scalerreadstore.Store, portal string) []dom
 
 func mainPortal() *sreportalv1alpha1.Portal {
 	return mainPortalFlag(true)
+}
+
+func localPortal(name string, enabled bool) *sreportalv1alpha1.Portal {
+	p := mainPortalFlag(enabled)
+	p.Name = name
+	return p
+}
+
+func remotePortal(name string) *sreportalv1alpha1.Portal {
+	return &sreportalv1alpha1.Portal{
+		Name:      name,
+		Namespace: portalNS,
+		Spec: sreportalv1alpha1.PortalSpec{
+			Title:  name,
+			Remote: &sreportalv1alpha1.RemotePortalSpec{URL: "http://remote.example/", Portal: portalMain},
+		},
+	}
 }
 
 func mainPortalFlag(enabled bool) *sreportalv1alpha1.Portal {

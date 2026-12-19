@@ -81,7 +81,8 @@ type PortalFeatures struct {
 	// +kubebuilder:default=true
 	ImageInventory *bool `json:"imageInventory,omitempty"`
 
-	// cloudScaler enables the cloud scaler page for this portal.
+	// cloudScaler enables the KubeCloudScaler (Scalers) page, its read-store
+	// projection and the ListScalers API for this portal.
 	// +optional
 	// +kubebuilder:default=true
 	CloudScaler *bool `json:"cloudScaler,omitempty"`

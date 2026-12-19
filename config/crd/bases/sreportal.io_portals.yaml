@@ -68,8 +68,9 @@ spec:
                     type: boolean
                   cloudScaler:
                     default: true
-                    description: cloudScaler enables the cloud scaler page for this
-                      portal.
+                    description: |-
+                      cloudScaler enables the KubeCloudScaler (Scalers) page, its read-store
+                      projection and the ListScalers API for this portal.
                     type: boolean
                   dns:
                     default: true

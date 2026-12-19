@@ -996,7 +996,7 @@ _Appears in:_
 | `alerts` _boolean_ | alerts enables alertmanager integration for this portal. |   |   |
 | `statusPage` _boolean_ | statusPage enables the status page (components, incidents, maintenances) for this portal. |   |   |
 | `imageInventory` _boolean_ | imageInventory enables the image inventory page for this portal. |   |   |
-| `cloudScaler` _boolean_ | cloudScaler enables the cloud scaler page for this portal. |   |   |
+| `cloudScaler` _boolean_ | cloudScaler enables the KubeCloudScaler (Scalers) page, its read-store projection and the ListScalers API for this portal. |   |   |
 
 
 

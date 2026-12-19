@@ -4,20 +4,23 @@ package scaler
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 )
 
-// viewKey identifies a scaler inside a portal.
+// viewKey identifies a scaler inside a portal bucket.
 type viewKey struct{ Kind, Name string }
 
 // Store is an in-memory scaler projection indexed by portal, kind and name.
-// It is safe for concurrent use.
+// It stores and returns copies, so callers never share slices with it. It is
+// safe for concurrent use.
 type Store struct {
 	mu      sync.RWMutex
 	portals map[string]map[viewKey]domainscaler.View
+	syncs   map[string]domainscaler.SyncState
 }
 
 var (
@@ -27,36 +30,60 @@ var (
 
 // NewStore creates an empty Store.
 func NewStore() *Store {
-	return &Store{portals: make(map[string]map[viewKey]domainscaler.View)}
+	return &Store{
+		portals: make(map[string]map[viewKey]domainscaler.View),
+		syncs:   make(map[string]domainscaler.SyncState),
+	}
+}
+
+func validate(view domainscaler.View) error {
+	if view.Portal == "" || view.Kind == "" || view.Name == "" {
+		return errors.New("scaler view needs a portal, a kind and a name")
+	}
+	return nil
 }
 
 // Upsert implements domainscaler.Writer.
 func (s *Store) Upsert(_ context.Context, view domainscaler.View) error {
+	if err := validate(view); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.upsertLocked(view)
+	return nil
+}
+
+// Move implements domainscaler.Writer.
+func (s *Store) Move(_ context.Context, view domainscaler.View, clearFrom []string) error {
+	if err := validate(view); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, portal := range clearFrom {
+		if portal != view.Portal {
+			s.deleteLocked(portal, view.Kind, view.Name)
+		}
+	}
+	s.upsertLocked(view)
+	return nil
+}
+
+func (s *Store) upsertLocked(view domainscaler.View) {
 	bucket, ok := s.portals[view.Portal]
 	if !ok {
 		bucket = make(map[viewKey]domainscaler.View)
 		s.portals[view.Portal] = bucket
 	}
-	bucket[viewKey{Kind: view.Kind, Name: view.Name}] = view
-	return nil
+	bucket[viewKey{Kind: view.Kind, Name: view.Name}] = view.Clone()
 }
 
-// Delete implements domainscaler.Writer.
-func (s *Store) Delete(_ context.Context, portal, kind, name string) error {
+// DeleteKindName implements domainscaler.Writer.
+func (s *Store) DeleteKindName(_ context.Context, kind, name string, portals []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deleteLocked(portal, kind, name)
-	return nil
-}
-
-// DeleteKindName implements domainscaler.Writer. It removes kind/name from
-// every portal, including slices written by ReplacePortal.
-func (s *Store) DeleteKindName(_ context.Context, kind, name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for portal := range s.portals {
+	for _, portal := range portals {
 		s.deleteLocked(portal, kind, name)
 	}
 	return nil
@@ -73,8 +100,7 @@ func (s *Store) deleteLocked(portal, kind, name string) {
 	}
 }
 
-// ReplacePortal implements domainscaler.Writer. It replaces every view of the
-// portal with views. Each view is stored under the given portal.
+// ReplacePortal implements domainscaler.Writer.
 func (s *Store) ReplacePortal(_ context.Context, portal string, views []domainscaler.View) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,6 +110,7 @@ func (s *Store) ReplacePortal(_ context.Context, portal string, views []domainsc
 	}
 	bucket := make(map[viewKey]domainscaler.View, len(views))
 	for _, v := range views {
+		v = v.Clone()
 		v.Portal = portal
 		bucket[viewKey{Kind: v.Kind, Name: v.Name}] = v
 	}
@@ -96,7 +123,24 @@ func (s *Store) DeletePortal(_ context.Context, portal string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.portals, portal)
+	delete(s.syncs, portal)
 	return nil
+}
+
+// RecordSync implements domainscaler.Writer.
+func (s *Store) RecordSync(_ context.Context, portal string, state domainscaler.SyncState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.syncs[portal] = state
+	return nil
+}
+
+// SyncState implements domainscaler.Reader. A portal never synced has a
+// zero SyncState.
+func (s *Store) SyncState(_ context.Context, portal string) (domainscaler.SyncState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.syncs[portal], nil
 }
 
 // List implements domainscaler.Reader. Views are sorted by kind then name.
@@ -105,7 +149,7 @@ func (s *Store) List(_ context.Context, portal string) ([]domainscaler.View, err
 	bucket := s.portals[portal]
 	out := make([]domainscaler.View, 0, len(bucket))
 	for _, v := range bucket {
-		out = append(out, v)
+		out = append(out, v.Clone())
 	}
 	s.mu.RUnlock()
 

@@ -82,7 +82,7 @@ const MCP_SCALER_TOOLS: McpTool[] = [
   {
     name: "list_scalers",
     description:
-      "List kubecloudscaler resources projected for a portal. Returns K8s, Gcp, and Flow cards with current period, ready status, success and failure rows, and Flow steps.",
+      "List kubecloudscaler resources projected for a portal. Returns K8s, Gcp, and Flow cards with current period, ready status, success and failure rows, and Flow steps. Filters: portal is the portal name (defaults to main); failing_only, when true, keeps only failing scalers: failed rows, a failing Flow step, or Ready=False.",
     filters: ["portal", "search", "kind", "failing_only"],
   },
 ];

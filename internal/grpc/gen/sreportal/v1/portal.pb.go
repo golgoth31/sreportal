@@ -255,7 +255,8 @@ type PortalFeatures struct {
 	StatusPage bool `protobuf:"varint,5,opt,name=status_page,json=statusPage,proto3" json:"status_page,omitempty"`
 	// image_inventory enables the image inventory page for this portal
 	ImageInventory bool `protobuf:"varint,6,opt,name=image_inventory,json=imageInventory,proto3" json:"image_inventory,omitempty"`
-	// cloud_scaler enables the cloud scaler page for this portal
+	// cloud_scaler enables the KubeCloudScaler (Scalers) page, its read-store
+	// projection, and the ListScalers API for this portal
 	CloudScaler   bool `protobuf:"varint,7,opt,name=cloud_scaler,json=cloudScaler,proto3" json:"cloud_scaler,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

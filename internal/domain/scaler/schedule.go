@@ -11,7 +11,9 @@ const (
 	fixedLayout = "2006-01-02 15:04:05"
 
 	// maxLookaheadDays bounds the search for recurring occurrences. A window
-	// restricted to a single weekday recurs within 7 days.
+	// restricted to a single weekday recurs within 7 days; one more day
+	// covers an occurrence that starts later than now on the same weekday
+	// one week ahead, so the next start is always found.
 	maxLookaheadDays = 8
 )
 
@@ -35,12 +37,26 @@ type interval struct {
 //
 // An empty timezone means UTC. A recurring window whose end is before its
 // start crosses midnight and is one window attributed to the day it starts.
+// Windows are half-open: now == start is inside, now == end is outside.
 // Reverse inverts the window. The first active period in slice order wins;
 // when none is active the result is "noaction". Once and GracePeriod only set
 // Approximate: they never change the clock.
 //
 // Recurring windows with identical start and end, and fixed windows whose end
-// is not after their start, are empty.
+// is not after their start, are empty. A Reverse period with an empty window
+// is therefore always active.
+//
+// Wall clock times are resolved in the period timezone for each calendar
+// day with time.Date. A time inside a spring-forward gap is shifted by the
+// gap length (in Europe/Paris, 02:30 becomes 03:30 CEST); an occurrence whose
+// start and end resolve to the same instant (a window fully inside the gap)
+// is skipped that day. An ambiguous fall-back time resolves as time.Date
+// does (in Europe/Paris, 02:30 on the fall-back night is 02:30 CET, the
+// second occurrence). Weekdays always come from the calendar date, so a zone
+// whose DST change happens at midnight keeps the right weekday.
+//
+// One invalid period (bad timezone, time format, or day) fails the whole
+// evaluation: the error names that period.
 func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, error) {
 	res := ScheduleResult{ActiveType: PeriodNoAction}
 	var (
@@ -54,7 +70,7 @@ func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, er
 		if err != nil {
 			return ScheduleResult{}, fmt.Errorf("period %q: %w", p.Name, err)
 		}
-		approx := p.Approximate || p.Once || p.GracePeriod != ""
+		approx := p.IsApproximate()
 
 		inside := false
 		for _, iv := range ivs {
@@ -67,6 +83,7 @@ func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, er
 				}
 				if res.NextTransition.IsZero() || b.Before(res.NextTransition) {
 					res.NextTransition = b
+					res.NextTransitionTimezone = p.Timezone
 					nextApprox = approx
 				} else if b.Equal(res.NextTransition) && approx {
 					nextApprox = true
@@ -143,7 +160,9 @@ func (p PeriodWindow) recurringIntervals(now time.Time, loc *time.Location) ([]i
 	var out []interval
 	// Start one day back so a window that began yesterday and ends today counts.
 	for offset := -1; offset <= maxLookaheadDays; offset++ {
-		day := time.Date(y, m, d+offset, 0, 0, 0, 0, loc)
+		// The calendar day and its weekday come from a UTC noon: local
+		// midnight may not exist on a DST change day (America/Santiago).
+		day := time.Date(y, m, d+offset, 12, 0, 0, 0, time.UTC)
 		if !days[day.Weekday()] {
 			continue
 		}
@@ -154,6 +173,10 @@ func (p PeriodWindow) recurringIntervals(now time.Time, loc *time.Location) ([]i
 			endDay++
 		}
 		e := time.Date(dy, dm, endDay, end.Hour(), end.Minute(), 0, 0, loc)
+		if !e.After(s) {
+			// The whole window falls in a spring-forward gap this day.
+			continue
+		}
 		out = append(out, interval{start: s, end: e})
 	}
 	return out, nil

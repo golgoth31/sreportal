@@ -1,4 +1,4 @@
-import { ChevronDownIcon, SearchXIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon, SearchXIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,12 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   failingStepCount,
@@ -16,9 +22,7 @@ import {
   formatPeriodWindow,
   formatResourceRef,
   scalerClockTimeZone,
-  scalerFailedCount,
   scalerStateLabel,
-  scalerSuccessCount,
   stepHasFailures,
   type Scaler,
   type ScalerResource,
@@ -30,6 +34,8 @@ interface ScalerListProps {
   isLoading: boolean;
   hasFilters: boolean;
   onClearFilters: () => void;
+  /** Sync error from the list response; changes the empty-state copy. */
+  syncError?: string;
 }
 
 export function ScalerList({
@@ -37,6 +43,7 @@ export function ScalerList({
   isLoading,
   hasFilters,
   onClearFilters,
+  syncError = "",
 }: ScalerListProps) {
   if (isLoading) {
     return (
@@ -56,7 +63,9 @@ export function ScalerList({
       <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
         <SearchXIcon className="size-10 text-muted-foreground" />
         <p className="text-muted-foreground text-sm">
-          No scalers are routed to this portal.
+          {syncError
+            ? `Scaler data unavailable: ${syncError}`
+            : "No scalers are routed to this portal."}
         </p>
         {hasFilters && (
           <Button variant="outline" size="sm" onClick={onClearFilters}>
@@ -84,8 +93,8 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
     scaler.nextTransition,
     scalerClockTimeZone(scaler),
   );
-  const successCount = scalerSuccessCount(scaler);
-  const failedCount = scalerFailedCount(scaler);
+  // Server counts are authoritative (a Flow sums its steps).
+  const { successCount, failedCount } = scaler;
   const failingSteps = failingStepCount(scaler);
   const isFlow = scaler.kind === "Flow" || scaler.steps.length > 0;
   const selected = scaler.steps.find((step) => step.name === selectedStep);
@@ -107,10 +116,26 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                 <Badge variant="outline">{state}</Badge>
                 {scaler.dryRun && <Badge variant="secondary">Dry run</Badge>}
                 {scaler.stale && <Badge variant="secondary">Stale</Badge>}
+                <ReadyBadge
+                  ready={scaler.ready}
+                  reason={scaler.readyReason}
+                  message={scaler.readyMessage}
+                />
                 <span className="text-muted-foreground text-xs font-mono">
                   {scaler.kind}
                 </span>
               </div>
+              {scaler.scheduleError && (
+                <p
+                  role="alert"
+                  className="flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+                >
+                  <AlertTriangleIcon className="size-3.5 shrink-0 mt-px" />
+                  <span className="break-words">
+                    Schedule unparseable: {scaler.scheduleError}
+                  </span>
+                </p>
+              )}
               <p className="text-muted-foreground text-xs font-mono">
                 {isFlow
                   ? failingSteps > 0
@@ -175,6 +200,54 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
       </article>
     </Collapsible>
   );
+}
+
+/**
+ * Ready condition badge. "False" is destructive (reason inline, message in a
+ * tooltip), "Unknown" is muted, "True" and empty render nothing.
+ */
+function ReadyBadge({
+  ready,
+  reason,
+  message,
+}: {
+  ready: string;
+  reason: string;
+  message: string;
+}) {
+  if (ready === "False") {
+    const badge = (
+      <Badge variant="destructive">
+        {reason ? `Not ready: ${reason}` : "Not ready"}
+      </Badge>
+    );
+    if (!message) return badge;
+    return (
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>{badge}</TooltipTrigger>
+          <TooltipContent>{message}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
+  }
+  if (ready === "Unknown") {
+    const badge = (
+      <Badge variant="secondary">
+        {reason ? `Ready unknown: ${reason}` : "Ready unknown"}
+      </Badge>
+    );
+    if (!message) return badge;
+    return (
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>{badge}</TooltipTrigger>
+          <TooltipContent>{message}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
+  }
+  return null;
 }
 
 function PeriodList({ scaler }: { scaler: Scaler }) {
@@ -297,6 +370,8 @@ function FlowSteps({
                   {step.name}
                   {step.kind ? ` · ${step.kind}` : ""}
                   {` · ${step.successCount} ok · ${Math.max(step.failedCount, step.failed.length)} failed`}
+                  {step.ready === "False" && " · not ready"}
+                  {step.ready === "Unknown" && " · ready unknown"}
                 </button>
               </li>
             );

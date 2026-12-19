@@ -23,11 +23,16 @@ const (
 )
 
 type ListScalersRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Portal        string                 `protobuf:"bytes,1,opt,name=portal,proto3" json:"portal,omitempty"`
-	Search        string                 `protobuf:"bytes,2,opt,name=search,proto3" json:"search,omitempty"`
-	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	FailingOnly   bool                   `protobuf:"varint,4,opt,name=failing_only,json=failingOnly,proto3" json:"failing_only,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// portal is the portal name whose scalers are listed (required; "main" for
+	// the default portal).
+	Portal string `protobuf:"bytes,1,opt,name=portal,proto3" json:"portal,omitempty"`
+	// search keeps scalers whose name contains this value (case-insensitive).
+	Search string `protobuf:"bytes,2,opt,name=search,proto3" json:"search,omitempty"`
+	// kind keeps scalers of this exact kind: "K8s", "Gcp", or "Flow".
+	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	// failing_only keeps scalers with failing = true.
+	FailingOnly   bool `protobuf:"varint,4,opt,name=failing_only,json=failingOnly,proto3" json:"failing_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -91,8 +96,15 @@ func (x *ListScalersRequest) GetFailingOnly() bool {
 }
 
 type ListScalersResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scalers       []*Scaler              `protobuf:"bytes,1,rep,name=scalers,proto3" json:"scalers,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Scalers []*Scaler              `protobuf:"bytes,1,rep,name=scalers,proto3" json:"scalers,omitempty"`
+	// sync_error explains why the list may be incomplete or stale: the
+	// kubecloudscaler CRDs are not installed, or the last remote sync failed.
+	// Empty when the last sync succeeded.
+	SyncError string `protobuf:"bytes,2,opt,name=sync_error,json=syncError,proto3" json:"sync_error,omitempty"`
+	// last_synced is when the portal's scaler list was last refreshed
+	// successfully. Unset when it never was.
+	LastSynced    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=last_synced,json=lastSynced,proto3" json:"last_synced,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,39 +146,72 @@ func (x *ListScalersResponse) GetScalers() []*Scaler {
 	return nil
 }
 
+func (x *ListScalersResponse) GetSyncError() string {
+	if x != nil {
+		return x.SyncError
+	}
+	return ""
+}
+
+func (x *ListScalersResponse) GetLastSynced() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSynced
+	}
+	return nil
+}
+
 // Scaler is one projected kubecloudscaler card.
 type Scaler struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Portal             string                 `protobuf:"bytes,1,opt,name=portal,proto3" json:"portal,omitempty"`
-	Kind               string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
-	Name               string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Uid                string                 `protobuf:"bytes,4,opt,name=uid,proto3" json:"uid,omitempty"`
-	DryRun             bool                   `protobuf:"varint,5,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
-	Stale              bool                   `protobuf:"varint,6,opt,name=stale,proto3" json:"stale,omitempty"`
-	Approximate        bool                   `protobuf:"varint,7,opt,name=approximate,proto3" json:"approximate,omitempty"`
-	Generation         int64                  `protobuf:"varint,8,opt,name=generation,proto3" json:"generation,omitempty"`
-	ObservedGeneration int64                  `protobuf:"varint,9,opt,name=observed_generation,json=observedGeneration,proto3" json:"observed_generation,omitempty"`
-	Ready              string                 `protobuf:"bytes,10,opt,name=ready,proto3" json:"ready,omitempty"`
-	ReadyReason        string                 `protobuf:"bytes,11,opt,name=ready_reason,json=readyReason,proto3" json:"ready_reason,omitempty"`
-	ReadyMessage       string                 `protobuf:"bytes,12,opt,name=ready_message,json=readyMessage,proto3" json:"ready_message,omitempty"`
-	PeriodType         string                 `protobuf:"bytes,13,opt,name=period_type,json=periodType,proto3" json:"period_type,omitempty"`
-	PeriodName         string                 `protobuf:"bytes,14,opt,name=period_name,json=periodName,proto3" json:"period_name,omitempty"`
-	LastTransition     *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=last_transition,json=lastTransition,proto3" json:"last_transition,omitempty"`
-	NextTransition     *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=next_transition,json=nextTransition,proto3" json:"next_transition,omitempty"`
-	InWindow           bool                   `protobuf:"varint,17,opt,name=in_window,json=inWindow,proto3" json:"in_window,omitempty"`
-	ResourceTypes      []string               `protobuf:"bytes,18,rep,name=resource_types,json=resourceTypes,proto3" json:"resource_types,omitempty"`
-	Namespaces         []string               `protobuf:"bytes,19,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
-	ExcludeNamespaces  []string               `protobuf:"bytes,20,rep,name=exclude_namespaces,json=excludeNamespaces,proto3" json:"exclude_namespaces,omitempty"`
-	ProjectId          string                 `protobuf:"bytes,21,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Region             string                 `protobuf:"bytes,22,opt,name=region,proto3" json:"region,omitempty"`
-	Periods            []*ScalerPeriod        `protobuf:"bytes,23,rep,name=periods,proto3" json:"periods,omitempty"`
-	Success            []*ScalerResource      `protobuf:"bytes,24,rep,name=success,proto3" json:"success,omitempty"`
-	Failed             []*ScalerResource      `protobuf:"bytes,25,rep,name=failed,proto3" json:"failed,omitempty"`
-	Steps              []*ScalerStep          `protobuf:"bytes,26,rep,name=steps,proto3" json:"steps,omitempty"`
-	SuccessCount       int32                  `protobuf:"varint,27,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
-	FailedCount        int32                  `protobuf:"varint,28,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Portal string                 `protobuf:"bytes,1,opt,name=portal,proto3" json:"portal,omitempty"`
+	// kind is "K8s", "Gcp", or "Flow".
+	Kind   string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name   string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Uid    string `protobuf:"bytes,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	DryRun bool   `protobuf:"varint,5,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	// stale is true when status.observedGeneration is below metadata.generation.
+	Stale bool `protobuf:"varint,6,opt,name=stale,proto3" json:"stale,omitempty"`
+	// approximate is true when a once or gracePeriod period makes the schedule
+	// prediction approximate.
+	Approximate        bool  `protobuf:"varint,7,opt,name=approximate,proto3" json:"approximate,omitempty"`
+	Generation         int64 `protobuf:"varint,8,opt,name=generation,proto3" json:"generation,omitempty"`
+	ObservedGeneration int64 `protobuf:"varint,9,opt,name=observed_generation,json=observedGeneration,proto3" json:"observed_generation,omitempty"`
+	// ready is the Ready condition status: "True", "False", "Unknown", or empty
+	// when unknown.
+	Ready        string `protobuf:"bytes,10,opt,name=ready,proto3" json:"ready,omitempty"`
+	ReadyReason  string `protobuf:"bytes,11,opt,name=ready_reason,json=readyReason,proto3" json:"ready_reason,omitempty"`
+	ReadyMessage string `protobuf:"bytes,12,opt,name=ready_message,json=readyMessage,proto3" json:"ready_message,omitempty"`
+	// period_type is "up", "down", or "noaction".
+	PeriodType     string                 `protobuf:"bytes,13,opt,name=period_type,json=periodType,proto3" json:"period_type,omitempty"`
+	PeriodName     string                 `protobuf:"bytes,14,opt,name=period_name,json=periodName,proto3" json:"period_name,omitempty"`
+	LastTransition *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=last_transition,json=lastTransition,proto3" json:"last_transition,omitempty"`
+	NextTransition *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=next_transition,json=nextTransition,proto3" json:"next_transition,omitempty"`
+	// in_window is true when a period is active. For a reverse period, that
+	// means now is outside its window.
+	InWindow          bool              `protobuf:"varint,17,opt,name=in_window,json=inWindow,proto3" json:"in_window,omitempty"`
+	ResourceTypes     []string          `protobuf:"bytes,18,rep,name=resource_types,json=resourceTypes,proto3" json:"resource_types,omitempty"`
+	Namespaces        []string          `protobuf:"bytes,19,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
+	ExcludeNamespaces []string          `protobuf:"bytes,20,rep,name=exclude_namespaces,json=excludeNamespaces,proto3" json:"exclude_namespaces,omitempty"`
+	ProjectId         string            `protobuf:"bytes,21,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Region            string            `protobuf:"bytes,22,opt,name=region,proto3" json:"region,omitempty"`
+	Periods           []*ScalerPeriod   `protobuf:"bytes,23,rep,name=periods,proto3" json:"periods,omitempty"`
+	Success           []*ScalerResource `protobuf:"bytes,24,rep,name=success,proto3" json:"success,omitempty"`
+	Failed            []*ScalerResource `protobuf:"bytes,25,rep,name=failed,proto3" json:"failed,omitempty"`
+	Steps             []*ScalerStep     `protobuf:"bytes,26,rep,name=steps,proto3" json:"steps,omitempty"`
+	// success_count and failed_count are the card counts. A Flow sums its steps.
+	SuccessCount int32 `protobuf:"varint,27,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
+	FailedCount  int32 `protobuf:"varint,28,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
+	// schedule_error is set when the periods could not be evaluated (bad
+	// timezone, time format, or day). Schedule fields are then empty.
+	ScheduleError string `protobuf:"bytes,29,opt,name=schedule_error,json=scheduleError,proto3" json:"schedule_error,omitempty"`
+	// failing is true when the scaler has failed rows, a failing step, or a
+	// Ready condition of "False".
+	Failing bool `protobuf:"varint,30,opt,name=failing,proto3" json:"failing,omitempty"`
+	// next_transition_timezone is the IANA timezone of the period that owns
+	// next_transition; empty means UTC.
+	NextTransitionTimezone string `protobuf:"bytes,31,opt,name=next_transition_timezone,json=nextTransitionTimezone,proto3" json:"next_transition_timezone,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *Scaler) Reset() {
@@ -395,19 +440,45 @@ func (x *Scaler) GetFailedCount() int32 {
 	return 0
 }
 
+func (x *Scaler) GetScheduleError() string {
+	if x != nil {
+		return x.ScheduleError
+	}
+	return ""
+}
+
+func (x *Scaler) GetFailing() bool {
+	if x != nil {
+		return x.Failing
+	}
+	return false
+}
+
+func (x *Scaler) GetNextTransitionTimezone() string {
+	if x != nil {
+		return x.NextTransitionTimezone
+	}
+	return ""
+}
+
 type ScalerPeriod struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	Timezone      string                 `protobuf:"bytes,3,opt,name=timezone,proto3" json:"timezone,omitempty"`
-	Recurring     bool                   `protobuf:"varint,4,opt,name=recurring,proto3" json:"recurring,omitempty"`
-	Days          []string               `protobuf:"bytes,5,rep,name=days,proto3" json:"days,omitempty"`
-	Start         string                 `protobuf:"bytes,6,opt,name=start,proto3" json:"start,omitempty"`
-	End           string                 `protobuf:"bytes,7,opt,name=end,proto3" json:"end,omitempty"`
-	Once          bool                   `protobuf:"varint,8,opt,name=once,proto3" json:"once,omitempty"`
-	Reverse       bool                   `protobuf:"varint,9,opt,name=reverse,proto3" json:"reverse,omitempty"`
-	GracePeriod   string                 `protobuf:"bytes,10,opt,name=grace_period,json=gracePeriod,proto3" json:"grace_period,omitempty"`
-	Approximate   bool                   `protobuf:"varint,11,opt,name=approximate,proto3" json:"approximate,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// type is "up", "down", or "noaction".
+	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	// timezone is an IANA name; empty means UTC.
+	Timezone string `protobuf:"bytes,3,opt,name=timezone,proto3" json:"timezone,omitempty"`
+	// recurring selects HH:MM start/end on days; otherwise start and end are
+	// fixed "YYYY-MM-DD HH:MM:SS" instants.
+	Recurring bool `protobuf:"varint,4,opt,name=recurring,proto3" json:"recurring,omitempty"`
+	// days holds "mon".."sun" or "all"; empty means every day.
+	Days          []string `protobuf:"bytes,5,rep,name=days,proto3" json:"days,omitempty"`
+	Start         string   `protobuf:"bytes,6,opt,name=start,proto3" json:"start,omitempty"`
+	End           string   `protobuf:"bytes,7,opt,name=end,proto3" json:"end,omitempty"`
+	Once          bool     `protobuf:"varint,8,opt,name=once,proto3" json:"once,omitempty"`
+	Reverse       bool     `protobuf:"varint,9,opt,name=reverse,proto3" json:"reverse,omitempty"`
+	GracePeriod   string   `protobuf:"bytes,10,opt,name=grace_period,json=gracePeriod,proto3" json:"grace_period,omitempty"`
+	Approximate   bool     `protobuf:"varint,11,opt,name=approximate,proto3" json:"approximate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -588,15 +659,16 @@ func (x *ScalerResource) GetDetail() string {
 }
 
 type ScalerStep struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
-	PeriodType    string                 `protobuf:"bytes,3,opt,name=period_type,json=periodType,proto3" json:"period_type,omitempty"`
-	PeriodName    string                 `protobuf:"bytes,4,opt,name=period_name,json=periodName,proto3" json:"period_name,omitempty"`
-	Ready         string                 `protobuf:"bytes,5,opt,name=ready,proto3" json:"ready,omitempty"`
-	SuccessCount  int32                  `protobuf:"varint,6,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
-	FailedCount   int32                  `protobuf:"varint,7,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
-	Failed        []*ScalerResource      `protobuf:"bytes,8,rep,name=failed,proto3" json:"failed,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind       string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	PeriodType string                 `protobuf:"bytes,3,opt,name=period_type,json=periodType,proto3" json:"period_type,omitempty"`
+	PeriodName string                 `protobuf:"bytes,4,opt,name=period_name,json=periodName,proto3" json:"period_name,omitempty"`
+	// ready is the step's Ready condition status, as on Scaler.ready.
+	Ready         string            `protobuf:"bytes,5,opt,name=ready,proto3" json:"ready,omitempty"`
+	SuccessCount  int32             `protobuf:"varint,6,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
+	FailedCount   int32             `protobuf:"varint,7,opt,name=failed_count,json=failedCount,proto3" json:"failed_count,omitempty"`
+	Failed        []*ScalerResource `protobuf:"bytes,8,rep,name=failed,proto3" json:"failed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -696,9 +768,13 @@ const file_sreportal_v1_scaler_proto_rawDesc = "" +
 	"\x06portal\x18\x01 \x01(\tR\x06portal\x12\x16\n" +
 	"\x06search\x18\x02 \x01(\tR\x06search\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12!\n" +
-	"\ffailing_only\x18\x04 \x01(\bR\vfailingOnly\"E\n" +
+	"\ffailing_only\x18\x04 \x01(\bR\vfailingOnly\"\xa1\x01\n" +
 	"\x13ListScalersResponse\x12.\n" +
-	"\ascalers\x18\x01 \x03(\v2\x14.sreportal.v1.ScalerR\ascalers\"\x8c\b\n" +
+	"\ascalers\x18\x01 \x03(\v2\x14.sreportal.v1.ScalerR\ascalers\x12\x1d\n" +
+	"\n" +
+	"sync_error\x18\x02 \x01(\tR\tsyncError\x12;\n" +
+	"\vlast_synced\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastSynced\"\x87\t\n" +
 	"\x06Scaler\x12\x16\n" +
 	"\x06portal\x18\x01 \x01(\tR\x06portal\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -735,7 +811,10 @@ const file_sreportal_v1_scaler_proto_rawDesc = "" +
 	"\x06failed\x18\x19 \x03(\v2\x1c.sreportal.v1.ScalerResourceR\x06failed\x12.\n" +
 	"\x05steps\x18\x1a \x03(\v2\x18.sreportal.v1.ScalerStepR\x05steps\x12#\n" +
 	"\rsuccess_count\x18\x1b \x01(\x05R\fsuccessCount\x12!\n" +
-	"\ffailed_count\x18\x1c \x01(\x05R\vfailedCount\"\x9f\x02\n" +
+	"\ffailed_count\x18\x1c \x01(\x05R\vfailedCount\x12%\n" +
+	"\x0eschedule_error\x18\x1d \x01(\tR\rscheduleError\x12\x18\n" +
+	"\afailing\x18\x1e \x01(\bR\afailing\x128\n" +
+	"\x18next_transition_timezone\x18\x1f \x01(\tR\x16nextTransitionTimezone\"\x9f\x02\n" +
 	"\fScalerPeriod\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +
@@ -793,21 +872,22 @@ var file_sreportal_v1_scaler_proto_goTypes = []any{
 	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
 }
 var file_sreportal_v1_scaler_proto_depIdxs = []int32{
-	2, // 0: sreportal.v1.ListScalersResponse.scalers:type_name -> sreportal.v1.Scaler
-	6, // 1: sreportal.v1.Scaler.last_transition:type_name -> google.protobuf.Timestamp
-	6, // 2: sreportal.v1.Scaler.next_transition:type_name -> google.protobuf.Timestamp
-	3, // 3: sreportal.v1.Scaler.periods:type_name -> sreportal.v1.ScalerPeriod
-	4, // 4: sreportal.v1.Scaler.success:type_name -> sreportal.v1.ScalerResource
-	4, // 5: sreportal.v1.Scaler.failed:type_name -> sreportal.v1.ScalerResource
-	5, // 6: sreportal.v1.Scaler.steps:type_name -> sreportal.v1.ScalerStep
-	4, // 7: sreportal.v1.ScalerStep.failed:type_name -> sreportal.v1.ScalerResource
-	0, // 8: sreportal.v1.ScalerService.ListScalers:input_type -> sreportal.v1.ListScalersRequest
-	1, // 9: sreportal.v1.ScalerService.ListScalers:output_type -> sreportal.v1.ListScalersResponse
-	9, // [9:10] is the sub-list for method output_type
-	8, // [8:9] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	2,  // 0: sreportal.v1.ListScalersResponse.scalers:type_name -> sreportal.v1.Scaler
+	6,  // 1: sreportal.v1.ListScalersResponse.last_synced:type_name -> google.protobuf.Timestamp
+	6,  // 2: sreportal.v1.Scaler.last_transition:type_name -> google.protobuf.Timestamp
+	6,  // 3: sreportal.v1.Scaler.next_transition:type_name -> google.protobuf.Timestamp
+	3,  // 4: sreportal.v1.Scaler.periods:type_name -> sreportal.v1.ScalerPeriod
+	4,  // 5: sreportal.v1.Scaler.success:type_name -> sreportal.v1.ScalerResource
+	4,  // 6: sreportal.v1.Scaler.failed:type_name -> sreportal.v1.ScalerResource
+	5,  // 7: sreportal.v1.Scaler.steps:type_name -> sreportal.v1.ScalerStep
+	4,  // 8: sreportal.v1.ScalerStep.failed:type_name -> sreportal.v1.ScalerResource
+	0,  // 9: sreportal.v1.ScalerService.ListScalers:input_type -> sreportal.v1.ListScalersRequest
+	1,  // 10: sreportal.v1.ScalerService.ListScalers:output_type -> sreportal.v1.ListScalersResponse
+	10, // [10:11] is the sub-list for method output_type
+	9,  // [9:10] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_sreportal_v1_scaler_proto_init() }

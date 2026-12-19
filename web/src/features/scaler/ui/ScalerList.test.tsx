@@ -16,7 +16,7 @@ const nightlyDownscale: Scaler = {
   observedGeneration: 0,
   ready: "False",
   readyReason: "ScalingFailed",
-  readyMessage: "",
+  readyMessage: "deployments/api timed out",
   periodType: "down",
   periodName: "night",
   lastTransition: "",
@@ -54,6 +54,9 @@ const nightlyDownscale: Scaler = {
   steps: [],
   successCount: 0,
   failedCount: 1,
+  scheduleError: "",
+  failing: true,
+  nextTransitionTimezone: "Europe/Paris",
 };
 
 beforeEach(() => {
@@ -153,5 +156,86 @@ describe("ScalerList", () => {
     expect(screen.getByText(/Thu/)).toBeInTheDocument();
     expect(screen.getByText(/07:00/)).toBeInTheDocument();
     expect(screen.getByText(/17 Dec/)).toBeInTheDocument();
+  });
+
+  it("shows a Ready=False badge with the reason", () => {
+    render(
+      <ScalerList
+        scalers={[nightlyDownscale]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.getByText("Not ready: ScalingFailed")).toBeInTheDocument();
+  });
+
+  it("shows a muted badge for Ready=Unknown and none for True", () => {
+    const { rerender } = render(
+      <ScalerList
+        scalers={[{ ...nightlyDownscale, ready: "Unknown", readyReason: "" }]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.getByText("Ready unknown")).toBeInTheDocument();
+    rerender(
+      <ScalerList
+        scalers={[{ ...nightlyDownscale, ready: "True" }]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/not ready|ready unknown/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the schedule error", () => {
+    render(
+      <ScalerList
+        scalers={[
+          {
+            ...nightlyDownscale,
+            scheduleError: 'invalid timezone "Mars/Olympus"',
+            nextTransition: "",
+            periods: [],
+          },
+        ]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText(/Schedule unparseable: invalid timezone "Mars\/Olympus"/),
+    ).toBeInTheDocument();
+  });
+
+  it("displays the server counts", () => {
+    render(
+      <ScalerList
+        scalers={[{ ...nightlyDownscale, successCount: 7, failedCount: 3 }]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.getByText(/7 ok · 3 failed/)).toBeInTheDocument();
+  });
+
+  it("shows a sync-error empty state", () => {
+    render(
+      <ScalerList
+        scalers={[]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+        syncError="CRDs not installed"
+      />,
+    );
+    expect(
+      screen.getByText("Scaler data unavailable: CRDs not installed"),
+    ).toBeInTheDocument();
   });
 });

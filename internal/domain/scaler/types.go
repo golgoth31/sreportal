@@ -1,11 +1,20 @@
 // Package scaler holds the pure domain logic for the KubeCloudScaler view:
-// schedule evaluation and status compatibility. It has no dependency on the
-// kubecloudscaler module nor on Kubernetes types.
+// schedule evaluation, status compatibility, card counts and the read-store
+// ports. It has no dependency on the kubecloudscaler module nor on Kubernetes
+// types.
 package scaler
 
 import (
 	"context"
+	"slices"
 	"time"
+)
+
+// Kinds of kubecloudscaler.cloud/v1alpha3 objects projected by the portal.
+const (
+	KindK8s  = "K8s"
+	KindGcp  = "Gcp"
+	KindFlow = "Flow"
 )
 
 // Period types understood by the schedule evaluator and the status
@@ -32,25 +41,37 @@ type PeriodWindow struct {
 	// Recurring selects HH:MM windows on Days; otherwise Start and End are
 	// fixed "YYYY-MM-DD HH:MM:SS" instants.
 	Recurring bool
-	// Days holds "mon".."sun" or "all". Only used by recurring windows.
+	// Days holds "mon".."sun" or "all", case-insensitive and trimmed. An
+	// empty list means every day. Only used by recurring windows.
 	Days       []string
 	Start, End string
 	// Once and Reverse mirror the spec flags. Reverse inverts the window.
 	Once, Reverse bool
 	GracePeriod   string
-	// Approximate is true when Once or GracePeriod is set.
-	Approximate bool
+}
+
+// IsApproximate reports whether the period makes schedule predictions
+// approximate: a once period or a grace period shifts the real transition
+// away from the clock.
+func (p PeriodWindow) IsApproximate() bool {
+	return p.Once || p.GracePeriod != ""
 }
 
 // ScheduleResult is the outcome of evaluating a set of periods at one instant.
 type ScheduleResult struct {
-	// ActiveType is "up", "down", or "noaction".
+	// ActiveType is the active period's Type, or "noaction" when no period
+	// is active.
 	ActiveType string
 	ActiveName string
-	InWindow   bool
+	// InWindow is true when a period is active. For a Reverse period that
+	// means now is outside its window.
+	InWindow bool
 	// NextTransition is the nearest future boundary of any period, zero when none.
 	NextTransition time.Time
-	Approximate    bool
+	// NextTransitionTimezone is the timezone of the period that owns
+	// NextTransition. Empty means UTC.
+	NextTransitionTimezone string
+	Approximate            bool
 }
 
 // ReadyView is the Ready condition of a scaler as shown by the portal.
@@ -71,14 +92,23 @@ type View struct {
 	PeriodType, PeriodName     string
 	LastTransition             time.Time
 	NextTransition             time.Time
-	InWindow                   bool
-	ResourceTypes              []string
-	Namespaces                 []string
-	ExcludeNamespaces          []string
-	ProjectID, Region          string
-	Periods                    []PeriodWindow
-	Success, Failed            []ResourceResult
-	Steps                      []Step
+	// NextTransitionTimezone is the timezone of the period that owns
+	// NextTransition. Empty means UTC.
+	NextTransitionTimezone string
+	// InWindow is true when a period is active. For a Reverse period that
+	// means now is outside its window.
+	InWindow bool
+	// ScheduleError is set when the periods could not be evaluated (bad
+	// timezone, time format or day). InWindow, NextTransition and
+	// Approximate are then zero.
+	ScheduleError     string
+	ResourceTypes     []string
+	Namespaces        []string
+	ExcludeNamespaces []string
+	ProjectID, Region string
+	Periods           []PeriodWindow
+	Success, Failed   []ResourceResult
+	Steps             []Step
 }
 
 // ResourceResult is the outcome of scaling one resource.
@@ -93,35 +123,104 @@ type Step struct {
 	Failed                                    []ResourceResult
 }
 
-// Reader reads scaler views from the projection.
-type Reader interface {
-	List(ctx context.Context, portal string) ([]View, error)
-}
-
-// Writer mutates the scaler projection.
-type Writer interface {
-	Upsert(ctx context.Context, view View) error
-	Delete(ctx context.Context, portal, kind, name string) error
-	// DeleteKindName removes kind/name from every portal slice.
-	DeleteKindName(ctx context.Context, kind, name string) error
-	ReplacePortal(ctx context.Context, portal string, views []View) error
-	DeletePortal(ctx context.Context, portal string) error
+// FailedTotal is the number of failures of the step: the reported
+// FailedCount, or the number of failure rows when that is larger.
+func (s Step) FailedTotal() int32 {
+	return max(s.FailedCount, int32(len(s.Failed))) //nolint:gosec // status row counts fit in int32
 }
 
 // CardCounts returns the success and failure counts shown on a scaler card.
-// Flow projections keep those rows on steps, so a Flow sums step counts and
-// uses failure rows when a step count is 0.
-func CardCounts(v View) (success, failed int32) {
-	if v.Kind == "Flow" {
+// A Flow keeps its rows on steps, so it sums the step SuccessCount and
+// FailedTotal, plus its own failure rows.
+func (v View) CardCounts() (success, failed int32) {
+	if v.Kind == KindFlow {
 		for _, step := range v.Steps {
 			success += step.SuccessCount
-			if step.FailedCount > 0 {
-				failed += step.FailedCount
-				continue
-			}
-			failed += int32(len(step.Failed)) //nolint:gosec // status row counts fit in int32
+			failed += step.FailedTotal()
 		}
-		return success, failed
+		return success, failed + int32(len(v.Failed)) //nolint:gosec // status row counts fit in int32
 	}
 	return int32(len(v.Success)), int32(len(v.Failed)) //nolint:gosec // status row counts fit in int32
+}
+
+// HasFailures reports whether the scaler is failing: it has failure rows, a
+// step with failures, or a Ready condition of "False".
+func (v View) HasFailures() bool {
+	if len(v.Failed) > 0 || v.Ready.Status == ReadyFalse {
+		return true
+	}
+	for _, step := range v.Steps {
+		if step.FailedTotal() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Clone returns a deep copy of v. Nil slices stay nil and empty slices stay
+// empty, so a Flow whose Steps is empty but non-nil keeps that shape.
+func (v View) Clone() View {
+	out := v
+	out.ResourceTypes = slices.Clone(v.ResourceTypes)
+	out.Namespaces = slices.Clone(v.Namespaces)
+	out.ExcludeNamespaces = slices.Clone(v.ExcludeNamespaces)
+	out.Success = slices.Clone(v.Success)
+	out.Failed = slices.Clone(v.Failed)
+	if v.Periods != nil {
+		out.Periods = make([]PeriodWindow, len(v.Periods))
+		for i, p := range v.Periods {
+			p.Days = slices.Clone(p.Days)
+			out.Periods[i] = p
+		}
+	}
+	if v.Steps != nil {
+		out.Steps = make([]Step, len(v.Steps))
+		for i, s := range v.Steps {
+			s.Failed = slices.Clone(s.Failed)
+			out.Steps[i] = s
+		}
+	}
+	return out
+}
+
+// SyncState is the refresh state of one portal's scaler bucket.
+type SyncState struct {
+	// LastSynced is when the bucket was last refreshed successfully. Zero
+	// when it never was.
+	LastSynced time.Time
+	// Error explains why the last refresh failed. Empty when it succeeded.
+	Error string
+}
+
+// Reader reads scaler views from the projection.
+type Reader interface {
+	// List returns copies of the views of portal's bucket, sorted by kind
+	// then name.
+	List(ctx context.Context, portal string) ([]View, error)
+	// SyncState returns the refresh state of portal's bucket.
+	SyncState(ctx context.Context, portal string) (SyncState, error)
+}
+
+// Writer mutates the scaler projection. The projection holds one bucket per
+// portal; each bucket holds at most one view per kind/name.
+type Writer interface {
+	// Upsert stores a copy of view in the bucket of view.Portal. It rejects
+	// a view with an empty Portal, Kind or Name.
+	Upsert(ctx context.Context, view View) error
+	// Move atomically removes view's kind/name from each bucket in
+	// clearFrom (except view.Portal) and upserts view. It rejects the same
+	// views as Upsert.
+	Move(ctx context.Context, view View, clearFrom []string) error
+	// DeleteKindName removes kind/name from each bucket in portals. Other
+	// buckets are left untouched.
+	DeleteKindName(ctx context.Context, kind, name string, portals []string) error
+	// ReplacePortal replaces portal's bucket with copies of views. Each
+	// view's Portal is rewritten to portal; when two views share a
+	// kind/name the last one wins. An empty slice deletes the bucket. The
+	// sync state of the portal is kept.
+	ReplacePortal(ctx context.Context, portal string, views []View) error
+	// DeletePortal removes portal's bucket and its sync state.
+	DeletePortal(ctx context.Context, portal string) error
+	// RecordSync stores the refresh state of portal's bucket.
+	RecordSync(ctx context.Context, portal string, s SyncState) error
 }

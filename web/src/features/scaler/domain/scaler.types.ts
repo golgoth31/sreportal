@@ -1,5 +1,8 @@
 export type ScalerStateLabel = "DOWN" | "UP" | "IDLE";
 
+/** Known scaler kinds; the API mapper keeps unknown kinds as raw strings. */
+export type ScalerKind = "K8s" | "Gcp" | "Flow";
+
 export interface ScalerResource {
   readonly kind: string;
   readonly namespace: string;
@@ -34,7 +37,8 @@ export interface ScalerStep {
 
 export interface Scaler {
   readonly portal: string;
-  readonly kind: string;
+  /** Known kinds are typed; an unknown server kind passes through as a string. */
+  readonly kind: ScalerKind | (string & {});
   readonly name: string;
   readonly uid: string;
   readonly dryRun: boolean;
@@ -61,16 +65,22 @@ export interface Scaler {
   readonly steps: readonly ScalerStep[];
   readonly successCount: number;
   readonly failedCount: number;
+  /** Set when the periods could not be evaluated; schedule fields are empty. */
+  readonly scheduleError: string;
+  /** Server-side failure rule (failed rows, failing step, or Ready=False). */
+  readonly failing: boolean;
+  /** IANA zone of the period owning nextTransition; "" means UTC. */
+  readonly nextTransitionTimezone: string;
 }
 
 export interface ScalerFilters {
   readonly search: string;
   readonly kind: string;
-  readonly state: string;
+  readonly state: ScalerStateLabel | "";
   readonly failingOnly: boolean;
 }
 
-/** `down` / `up` from the current period type; `noaction` or empty → IDLE. */
+/** `down` / `up` (case-insensitive) from the current period type; anything else → IDLE. */
 export function scalerStateLabel(periodType: string): ScalerStateLabel {
   const normalized = periodType.trim().toLowerCase();
   if (normalized === "down") return "DOWN";
@@ -80,29 +90,6 @@ export function scalerStateLabel(periodType: string): ScalerStateLabel {
 
 export function stepHasFailures(step: ScalerStep): boolean {
   return step.failedCount > 0 || step.failed.length > 0;
-}
-
-/** Flow failures live on steps; card-level failed is often empty. */
-export function scalerHasFailures(scaler: Scaler): boolean {
-  if (scaler.failedCount > 0 || scaler.failed.length > 0) return true;
-  return scaler.steps.some(stepHasFailures);
-}
-
-export function scalerFailedCount(scaler: Scaler): number {
-  if (scaler.steps.length > 0) {
-    return scaler.steps.reduce(
-      (sum, step) => sum + Math.max(step.failedCount, step.failed.length),
-      0,
-    );
-  }
-  return Math.max(scaler.failedCount, scaler.failed.length);
-}
-
-export function scalerSuccessCount(scaler: Scaler): number {
-  if (scaler.steps.length > 0) {
-    return scaler.steps.reduce((sum, step) => sum + step.successCount, 0);
-  }
-  return Math.max(scaler.successCount, scaler.success.length);
 }
 
 export function failingStepCount(scaler: Scaler): number {
@@ -119,14 +106,6 @@ function isIdlePeriodName(periodName: string): boolean {
   return name === "" || name === "noaction";
 }
 
-function clockHHMM(value: string): string {
-  const match = value.trim().match(/(\d{1,2}):(\d{2})/);
-  const hour = match?.[1];
-  const minute = match?.[2];
-  if (!hour || !minute) return "";
-  return `${hour.padStart(2, "0")}:${minute}`;
-}
-
 function localDateKey(date: Date, timeZone: string): string {
   try {
     return date.toLocaleDateString("en-CA", { timeZone });
@@ -135,20 +114,14 @@ function localDateKey(date: Date, timeZone: string): string {
   }
 }
 
-function periodOwnsTransition(period: ScalerPeriod, iso: string): boolean {
-  const zone = period.timezone.trim() || "UTC";
-  const clock = formatClock(iso, zone);
-  if (!clock) return false;
-  if (period.recurring) {
-    return clock === clockHHMM(period.start) || clock === clockHHMM(period.end);
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return false;
-  const stamp = `${localDateKey(date, zone)} ${clock}:00`;
-  return stamp === period.start.trim() || stamp === period.end.trim();
-}
-
-/** Empty period timezone is UTC, matching spec 8.4. */
+/**
+ * IANA zone used to display the scaler clock. Resolution order:
+ * 1. the current (non-idle) period's timezone;
+ * 2. the server's `nextTransitionTimezone` (zone of the period owning the next change);
+ * 3. UTC.
+ * An empty zone always means UTC. Invalid IANA names are handled by the
+ * formatters, which fall back to UTC.
+ */
 export function scalerClockTimeZone(scaler: Scaler): string {
   const current = scaler.periods.find(
     (period) => period.name === scaler.periodName,
@@ -156,15 +129,7 @@ export function scalerClockTimeZone(scaler: Scaler): string {
   if (current && !isIdlePeriodName(scaler.periodName)) {
     return current.timezone.trim() || "UTC";
   }
-  if (scaler.nextTransition) {
-    const owner = scaler.periods.find((period) =>
-      periodOwnsTransition(period, scaler.nextTransition),
-    );
-    if (owner) return owner.timezone.trim() || "UTC";
-  }
-  const withZone = scaler.periods.find((period) => period.timezone.trim());
-  if (withZone) return withZone.timezone.trim();
-  return "UTC";
+  return scaler.nextTransitionTimezone.trim() || "UTC";
 }
 
 /** Format the next change with weekday, and the date when it is not today. */
@@ -177,29 +142,21 @@ export function formatNextChange(
   if (!clock) return "";
   const date = new Date(iso);
   const zone = timeZone.trim() || "UTC";
-  let weekday = "";
-  let dayMonth = "";
+  const labels = (tz: string) => ({
+    weekday: date.toLocaleDateString("en-GB", { weekday: "short", timeZone: tz }),
+    dayMonth: date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: tz,
+    }),
+  });
+  let parts: { weekday: string; dayMonth: string };
   try {
-    weekday = date.toLocaleDateString("en-GB", {
-      weekday: "short",
-      timeZone: zone,
-    });
-    dayMonth = date.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      timeZone: zone,
-    });
+    parts = labels(zone);
   } catch {
-    weekday = date.toLocaleDateString("en-GB", {
-      weekday: "short",
-      timeZone: "UTC",
-    });
-    dayMonth = date.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      timeZone: "UTC",
-    });
+    parts = labels("UTC");
   }
+  const { weekday, dayMonth } = parts;
   if (localDateKey(date, zone) === localDateKey(now, zone)) {
     return `${weekday} ${clock}`;
   }
@@ -251,12 +208,12 @@ export function filterScalers(
   filters: ScalerFilters,
 ): Scaler[] {
   const search = filters.search.trim().toLowerCase();
-  const state = filters.state.trim().toUpperCase();
+  const state = filters.state;
   return scalers.filter((scaler) => {
     if (search && !scaler.name.toLowerCase().includes(search)) return false;
     if (filters.kind && scaler.kind !== filters.kind) return false;
     if (state && scalerStateLabel(scaler.periodType) !== state) return false;
-    if (filters.failingOnly && !scalerHasFailures(scaler)) return false;
+    if (filters.failingOnly && !scaler.failing) return false;
     return true;
   });
 }

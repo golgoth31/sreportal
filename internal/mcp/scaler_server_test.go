@@ -19,10 +19,13 @@ package mcp
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
+	portalstore "github.com/golgoth31/sreportal/internal/readstore/portal"
 	scalerstore "github.com/golgoth31/sreportal/internal/readstore/scaler"
 )
 
@@ -70,7 +73,7 @@ func TestListScalersTool(t *testing.T) {
 		}},
 	}))
 
-	server := NewScalerServer(store)
+	server := NewScalerServer(store, nil)
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal:      portalMain,
 		keyFailingOnly: true,
@@ -111,7 +114,7 @@ func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
 		}},
 	}))
 
-	server := NewScalerServer(store)
+	server := NewScalerServer(store, nil)
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal:      portalMain,
 		keyFailingOnly: true,
@@ -142,7 +145,7 @@ func TestListScalersToolFlowCountsFromSteps(t *testing.T) {
 		}},
 	}))
 
-	server := NewScalerServer(store)
+	server := NewScalerServer(store, nil)
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal: portalMain,
 	}))
@@ -153,4 +156,76 @@ func TestListScalersToolFlowCountsFromSteps(t *testing.T) {
 	require.Contains(t, text, scalerFullEnv)
 	require.Contains(t, text, `"success_count": 12`)
 	require.Contains(t, text, `"failed_count": 1`)
+}
+
+func TestListScalersToolDefaultsToMainAndShowsDetails(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	next := time.Date(2026, 12, 19, 18, 0, 0, 0, time.UTC)
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal:                 portalMain,
+		Kind:                   kindK8s,
+		Name:                   scalerNightly,
+		Ready:                  domainscaler.ReadyView{Status: domainscaler.ReadyFalse, Reason: "ScalingFailed"},
+		NextTransition:         next,
+		NextTransitionTimezone: "Europe/Paris",
+		ScheduleError:          "",
+		Periods: []domainscaler.PeriodWindow{{
+			Name: "night", Type: domainscaler.PeriodDown, Timezone: "Europe/Paris",
+			Recurring: true, Days: []string{"mon"}, Start: "19:00", End: "07:00", Once: true,
+		}},
+	}))
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{
+		Portal: portalMain, Kind: kindK8s, Name: scalerOther, ScheduleError: `period "x": bad day`,
+	}))
+	require.NoError(t, store.RecordSync(ctx, portalMain, domainscaler.SyncState{
+		LastSynced: next, Error: "kubecloudscaler CRDs are not installed",
+	}))
+
+	server := NewScalerServer(store, nil)
+	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{}))
+	require.NoError(t, err)
+	require.False(t, isErrorResult(result))
+	text := extractTextContent(result)
+	require.Contains(t, text, `"portal": "main"`)
+	require.Contains(t, text, `"failing": true`)
+	require.Contains(t, text, `"approximate": true`)
+	require.Contains(t, text, `"next_transition": "2026-12-19T18:00:00Z"`)
+	require.Contains(t, text, `"next_transition_timezone": "Europe/Paris"`)
+	require.Contains(t, text, `bad day`)
+	require.Contains(t, text, `"sync_error": "kubecloudscaler CRDs are not installed"`)
+	require.Contains(t, text, `"last_synced": "2026-12-19T18:00:00Z"`)
+
+	// failing_only uses the single failure rule: Ready=False counts.
+	result, err = server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyFailingOnly: true}))
+	require.NoError(t, err)
+	text = extractTextContent(result)
+	require.Contains(t, text, scalerNightly)
+	require.NotContains(t, text, `"name": "`+scalerOther+`"`)
+}
+
+func TestListScalersToolGatesOnFeature(t *testing.T) {
+	store := scalerstore.NewStore()
+	ctx := context.Background()
+	require.NoError(t, store.Upsert(ctx, domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: scalerNightly}))
+	portals := portalstore.NewPortalStore()
+	require.NoError(t, portals.Replace(ctx, "ns/main", domainportal.PortalView{Name: portalMain, Main: true}))
+
+	server := NewScalerServer(store, portals)
+	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyPortal: portalMain}))
+	require.NoError(t, err)
+	text := extractTextContent(result)
+	require.Contains(t, text, "disabled")
+	require.NotContains(t, text, scalerNightly)
+
+	require.NoError(t, portals.Replace(ctx, "ns/main", domainportal.PortalView{
+		Name: portalMain, Main: true, Features: domainportal.PortalFeatures{CloudScaler: true},
+	}))
+	result, err = server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{}))
+	require.NoError(t, err)
+	require.Contains(t, extractTextContent(result), scalerNightly)
+
+	result, err = server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyPortal: "unknown"}))
+	require.NoError(t, err)
+	require.Contains(t, extractTextContent(result), "No scalers found")
 }

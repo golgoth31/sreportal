@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  filterScalers,
   formatClock,
   formatNextChange,
   scalerClockTimeZone,
@@ -54,6 +55,9 @@ function scaler(periodName: string, periods: ScalerPeriod[]): Scaler {
     steps: [],
     successCount: 0,
     failedCount: 0,
+    scheduleError: "",
+    failing: false,
+    nextTransitionTimezone: "Europe/Paris",
   };
 }
 
@@ -77,18 +81,53 @@ describe("scalerClockTimeZone", () => {
     );
   });
 
-  it("uses the next-transition period timezone when idle as noaction", () => {
+  it("uses the server nextTransitionTimezone when idle as noaction", () => {
     const view: Scaler = {
-      ...scaler("noaction", [period("night", "Europe/Paris")]),
+      ...scaler("noaction", [period("night", "Asia/Tokyo")]),
       periodType: "noaction",
       periodName: "noaction",
       inWindow: false,
       nextTransition: "2026-12-17T19:00:00+01:00",
+      nextTransitionTimezone: "Europe/Paris",
     };
     expect(scalerClockTimeZone(view)).toBe("Europe/Paris");
     expect(formatClock(view.nextTransition, scalerClockTimeZone(view))).toBe(
       "19:00",
     );
+  });
+
+  it("falls back to UTC when idle and nextTransitionTimezone is empty", () => {
+    const view: Scaler = {
+      ...scaler("noaction", [period("night", "Europe/Paris")]),
+      periodName: "noaction",
+      nextTransitionTimezone: "",
+    };
+    expect(scalerClockTimeZone(view)).toBe("UTC");
+  });
+});
+
+describe("invalid IANA zone", () => {
+  it("formatClock falls back to UTC", () => {
+    expect(formatClock("2026-12-17T07:00:00Z", "Not/AZone")).toBe("07:00");
+  });
+
+  it("formatNextChange falls back to UTC", () => {
+    expect(
+      formatNextChange(
+        "2026-12-18T20:00:00Z",
+        "Not/AZone",
+        new Date("2026-12-18T12:00:00Z"),
+      ),
+    ).toBe("Fri 20:00");
+  });
+});
+
+describe("filterScalers", () => {
+  it("failingOnly uses the server failing flag", () => {
+    const ok = scaler("night", []);
+    const bad = { ...scaler("night", []), name: "bad", failing: true };
+    const filters = { search: "", kind: "", state: "" as const, failingOnly: true };
+    expect(filterScalers([ok, bad], filters).map((s) => s.name)).toEqual(["bad"]);
   });
 });
 
@@ -111,5 +150,24 @@ describe("formatNextChange", () => {
         new Date("2026-12-17T12:00:00Z"),
       ),
     ).toBe("Fri 18 Dec 20:00");
+  });
+
+  it("formats in the period timezone across a DST date", () => {
+    // 2026-07-01 07:00 Paris is CEST (UTC+2) -> 05:00Z.
+    expect(
+      formatNextChange(
+        "2026-07-01T05:00:00Z",
+        "Europe/Paris",
+        new Date("2026-07-01T00:00:00Z"),
+      ),
+    ).toBe("Wed 07:00");
+    // Winter: same Paris wall clock is 06:00Z.
+    expect(
+      formatNextChange(
+        "2026-12-16T06:00:00Z",
+        "Europe/Paris",
+        new Date("2026-12-16T00:00:00Z"),
+      ),
+    ).toBe("Wed 07:00");
   });
 });

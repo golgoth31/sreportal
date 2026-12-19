@@ -20,7 +20,7 @@ import type {
 const transport = createGrpcWebTransport({ baseUrl: window.location.origin });
 const client = createClient(ScalerService, transport);
 
-function timestampToIso(
+export function timestampToIso(
   ts: { seconds?: bigint; nanos?: number } | undefined,
 ): string {
   if (ts == null || ts.seconds == null) return "";
@@ -66,9 +66,10 @@ function toDomainStep(s: ProtoStep): ScalerStep {
   };
 }
 
-function toDomainScaler(s: ProtoScaler): Scaler {
+export function toDomainScaler(s: ProtoScaler): Scaler {
   return {
     portal: s.portal,
+    // Unknown kinds pass through as raw strings (typed ScalerKind | string).
     kind: s.kind,
     name: s.name,
     uid: s.uid,
@@ -96,6 +97,9 @@ function toDomainScaler(s: ProtoScaler): Scaler {
     steps: s.steps.map(toDomainStep),
     successCount: s.successCount,
     failedCount: s.failedCount,
+    scheduleError: s.scheduleError,
+    failing: s.failing,
+    nextTransitionTimezone: s.nextTransitionTimezone,
   };
 }
 
@@ -104,10 +108,23 @@ export interface ListScalersOptions {
   readonly failingOnly?: boolean;
 }
 
+export interface ListScalersResult {
+  readonly scalers: Scaler[];
+  /** Why the list may be incomplete or stale; "" when the last sync succeeded. */
+  readonly syncError: string;
+  /** ISO instant of the last successful sync; "" when never. */
+  readonly lastSynced: string;
+}
+
+/**
+ * Only `search` and `failingOnly` are sent to the server. `kind` and `state`
+ * filters are client-only (the kind dropdown is built from the unfiltered
+ * list, and state is derived from the period type).
+ */
 export async function listScalers(
   portal: string,
   options: ListScalersOptions = {},
-): Promise<Scaler[]> {
+): Promise<ListScalersResult> {
   const req = create(ListScalersRequestSchema, {
     portal,
     search: options.search ?? "",
@@ -115,5 +132,9 @@ export async function listScalers(
     failingOnly: options.failingOnly ?? false,
   });
   const res = await client.listScalers(req);
-  return res.scalers.map(toDomainScaler);
+  return {
+    scalers: res.scalers.map(toDomainScaler),
+    syncError: res.syncError,
+    lastSynced: timestampToIso(res.lastSynced),
+  };
 }
