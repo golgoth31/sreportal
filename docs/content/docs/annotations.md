@@ -27,6 +27,10 @@ spec:
     app: api-server
 ```
 
+### KubeCloudScaler objects
+
+The same annotation also routes cluster-scoped KubeCloudScaler objects of kinds `K8s`, `Gcp`, and `Flow`. A cluster-scoped KubeCloudScaler object with `sreportal.io/portal` appears on that portal's Scalers page. Without the annotation it appears on `main`. A Flow child follows its parent.
+
 ## `sreportal.io/groups`
 
 Assigns endpoints from a resource to one or more groups in the web dashboard. This annotation has the highest priority in the group resolution chain.
