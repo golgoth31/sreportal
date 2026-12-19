@@ -22,13 +22,13 @@ func TestConvertUpstreamK8s(t *testing.T) {
 	if !ok {
 		t.Fatalf("converted type = %T, want *v1alpha3.K8s", got)
 	}
-	if typed.Name != "nightly-downscale" || len(typed.Spec.Config.Namespaces) != 2 {
+	if typed.Name != standaloneK8s || len(typed.Spec.Config.Namespaces) != 2 {
 		t.Fatalf("converted K8s = %+v", typed)
 	}
 	if typed.Spec.Config.AuthSecret != nil {
 		t.Errorf("typed AuthSecret = %q, want nil", *typed.Spec.Config.AuthSecret)
 	}
-	if got, _, _ := unstructured.NestedString(obj.Object, keySpec, "config", "authSecret"); got != "super-secret-credentials" {
+	if got, _, _ := unstructured.NestedString(obj.Object, keySpec, keyConfig, keyAuthSecret); got != "super-secret-credentials" {
 		t.Errorf("conversion mutated input authSecret = %q", got)
 	}
 }
@@ -47,7 +47,7 @@ func TestMapUpstreamK8s(t *testing.T) {
 	if !view.DryRun || len(view.Namespaces) != 2 || len(view.Periods) != 1 {
 		t.Fatalf("mapped K8s view = %+v", view)
 	}
-	if len(view.Success) != 1 || view.Success[0].Namespace != "staging" || len(view.Failed) != 1 {
+	if len(view.Success) != 1 || view.Success[0].Namespace != namespaceStaging || len(view.Failed) != 1 {
 		t.Fatalf("mapped status = %+v", view)
 	}
 	if view.Kind != KindK8s || fmt.Sprint(view.ResourceTypes) != "[deployments statefulsets]" ||
@@ -56,7 +56,7 @@ func TestMapUpstreamK8s(t *testing.T) {
 	}
 	period := view.Periods[0]
 	if period.Name != periodNight || period.Type != domainscaler.PeriodDown || !period.Recurring ||
-		period.Timezone != "Europe/Paris" || period.Start != "19:00" || period.End != "07:00" ||
+		period.Timezone != timezoneEuropeParis || period.Start != periodStartEvening || period.End != periodEndMorning ||
 		fmt.Sprint(period.Days) != "[all]" {
 		t.Errorf("mapped period = %+v", period)
 	}
@@ -67,11 +67,11 @@ func TestMapUpstreamK8s(t *testing.T) {
 	if !view.LastTransition.Equal(wantTransition) {
 		t.Errorf("LastTransition = %v, want %v", view.LastTransition, wantTransition)
 	}
-	if view.Success[0].Detail != "scaled to 0" || view.Failed[0].Detail != reasonConflict {
+	if view.Success[0].Detail != detailScaledToZero || view.Failed[0].Detail != reasonConflict {
 		t.Errorf("mapped result details = %+v / %+v", view.Success[0], view.Failed[0])
 	}
 	wantReady := &domainscaler.ReadyView{
-		Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed, Message: "1 succeeded, 1 failed",
+		Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed, Message: readySummary,
 	}
 	if ready == nil || *ready != *wantReady {
 		t.Errorf("Ready condition = %+v, want %+v", ready, wantReady)
@@ -91,8 +91,8 @@ func TestMapUpstreamGcp(t *testing.T) {
 			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodUp,
 				keyTime: map[string]any{"fixed": map[string]any{
-					keyStartTime:  "2026-12-19 00:00:00",
-					keyEndTime:    "2026-12-20 00:00:00",
+					keyStartTime:  fixedStartTime,
+					keyEndTime:    fixedEndTime,
 					"timezone":    "UTC",
 					"once":        true,
 					"gracePeriod": "30s",
@@ -100,14 +100,14 @@ func TestMapUpstreamGcp(t *testing.T) {
 				}},
 			}},
 			"resources": map[string]any{"types": []any{"vm-instances"}},
-			"config": map[string]any{
-				"projectId":  "proj-1",
-				"region":     "europe-west1",
-				"authSecret": "gcp-secret",
+			keyConfig: map[string]any{
+				"projectId":   testProjectID,
+				"region":      testRegion,
+				keyAuthSecret: "gcp-secret",
 			},
 		},
 		keyStatus: map[string]any{
-			"currentPeriod": map[string]any{keyType: domainscaler.PeriodNoAction},
+			keyCurrentPeriod: map[string]any{keyType: domainscaler.PeriodNoAction},
 		},
 	}}
 	converted, err := convertUpstream(obj)
@@ -126,7 +126,7 @@ func TestMapUpstreamGcp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Kind != KindGcp || !view.DryRun || view.ProjectID != "proj-1" || view.Region != "europe-west1" {
+	if view.Kind != KindGcp || !view.DryRun || view.ProjectID != testProjectID || view.Region != testRegion {
 		t.Errorf("mapped Gcp view = %+v", view)
 	}
 	if fmt.Sprint(view.ResourceTypes) != "[vm-instances]" || len(view.Periods) != 1 {
@@ -134,7 +134,7 @@ func TestMapUpstreamGcp(t *testing.T) {
 	}
 	period := view.Periods[0]
 	if period.Recurring || !period.Once || !period.Reverse || period.Timezone != "UTC" || period.GracePeriod != "30s" ||
-		period.Start != "2026-12-19 00:00:00" || period.End != "2026-12-20 00:00:00" {
+		period.Start != fixedStartTime || period.End != fixedEndTime {
 		t.Errorf("mapped fixed period = %+v", period)
 	}
 	if ready != nil {
@@ -147,8 +147,8 @@ func TestMapUpstreamGcp(t *testing.T) {
 
 func TestMapUpstreamFlow(t *testing.T) {
 	obj := flowObject([]any{map[string]any{
-		"name": "apps", keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown, "periodName": periodNight,
-		"ready": domainscaler.ReadyTrue, "successCount": int64(12), "failedCount": int64(2),
+		"name": stepApps, keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown, keyPeriodName: periodNight,
+		keyReady: domainscaler.ReadyTrue, keySuccessCount: int64(12), keyFailedCount: int64(2),
 	}})
 	converted, err := convertUpstream(obj)
 	if err != nil {
@@ -159,7 +159,7 @@ func TestMapUpstreamFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Kind != KindFlow || len(view.Steps) != 1 || view.Steps[0].Name != "apps" {
+	if view.Kind != KindFlow || len(view.Steps) != 1 || view.Steps[0].Name != stepApps {
 		t.Fatalf("mapped Flow view = %+v", view)
 	}
 	step := view.Steps[0]
@@ -187,12 +187,12 @@ func TestConvertUpstreamFlowStripsNestedAuthSecrets(t *testing.T) {
 		gcpSecret = "flow-gcp-secret"
 	)
 	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
-		keyName: "apps", "config": map[string]any{"authSecret": k8sSecret},
+		keyName: stepApps, keyConfig: map[string]any{keyAuthSecret: k8sSecret},
 	}}, keySpec, "resources", "k8s"); err != nil {
 		t.Fatal(err)
 	}
 	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
-		keyName: stepVMs, "config": map[string]any{"authSecret": gcpSecret},
+		keyName: stepVMs, keyConfig: map[string]any{keyAuthSecret: gcpSecret},
 	}}, keySpec, "resources", "gcp"); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestConvertUpstreamFlowStripsNestedAuthSecrets(t *testing.T) {
 		t.Errorf("typed Flow Gcp config = %+v, want nil AuthSecret", typed.Spec.Resources.Gcp)
 	}
 	rawK8s := obj.Object[keySpec].(map[string]any)["resources"].(map[string]any)["k8s"].([]any)[0].(map[string]any)
-	if got := rawK8s["config"].(map[string]any)["authSecret"]; got != k8sSecret {
+	if got := rawK8s[keyConfig].(map[string]any)[keyAuthSecret]; got != k8sSecret {
 		t.Errorf("conversion mutated input K8s authSecret = %v", got)
 	}
 

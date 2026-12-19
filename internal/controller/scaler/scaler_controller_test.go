@@ -253,14 +253,14 @@ func TestFlowPrefersStatusResourcesAndFillsFailed(t *testing.T) {
 	store := scalerreadstore.NewStore()
 	flow := flowScaler()
 	if err := unstructured.SetNestedSlice(flow.Object, []any{map[string]any{
-		keyName: stepApps, keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown, "failedCount": int64(1),
+		keyName: stepApps, keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown, keyFailedCount: int64(1),
 	}}, keyStatus, "resources"); err != nil {
 		t.Fatalf("set status.resources: %v", err)
 	}
 	child := flowChild()
 	if err := unstructured.SetNestedSlice(child.Object, []any{map[string]any{
 		keyKind: "deployments", keyName: failedAPI, keyReason: reasonConflict,
-	}}, keyStatus, "currentPeriod", "failed"); err != nil {
+	}}, keyStatus, keyCurrentPeriod, "failed"); err != nil {
 		t.Fatalf("set child failed: %v", err)
 	}
 	r := newTestReconciler(t, store, mainPortal(), flow, child)
@@ -291,7 +291,7 @@ func TestAttachChildFailuresRefreshesFailedCount(t *testing.T) {
 	child := flowChild()
 	if err := unstructured.SetNestedSlice(child.Object, []any{map[string]any{
 		keyKind: "deployments", keyName: failedAPI, keyReason: reasonConflict,
-	}}, keyStatus, "currentPeriod", "failed"); err != nil {
+	}}, keyStatus, keyCurrentPeriod, "failed"); err != nil {
 		t.Fatalf("set child failed: %v", err)
 	}
 	r := newTestReconciler(t, store, mainPortal(), flow, child)

@@ -141,7 +141,7 @@ func TestLabelOnlyChildIsAFlowStep(t *testing.T) {
 	// A child change re-projects the Flow.
 	if err := unstructured.SetNestedSlice(child.Object, []any{map[string]any{
 		keyKind: typeDeployments, keyName: failedAPI, keyReason: reasonConflict,
-	}}, keyStatus, "currentPeriod", "failed"); err != nil {
+	}}, keyStatus, keyCurrentPeriod, "failed"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Update(context.Background(), child); err != nil {
@@ -270,7 +270,7 @@ func TestDecodeMalformedDaysIsAScheduleError(t *testing.T) {
 	obj := loadFixture(t, "status-current.json")
 	periods, _, _ := unstructured.NestedSlice(obj.Object, "spec", "periods")
 	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
-	rec["days"] = []any{"mon", int64(2)}
+	rec["days"] = []any{dayMonday, int64(2)}
 	if err := unstructured.SetNestedSlice(obj.Object, periods, "spec", "periods"); err != nil {
 		t.Fatal(err)
 	}
