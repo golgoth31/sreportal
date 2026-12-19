@@ -1,9 +1,15 @@
 package scaler
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	v1alpha3 "github.com/kubecloudscaler/kubecloudscaler/api/v1alpha3"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 )
 
 func TestConvertUpstreamK8s(t *testing.T) {
@@ -18,5 +24,173 @@ func TestConvertUpstreamK8s(t *testing.T) {
 	}
 	if typed.Name != "nightly-downscale" || len(typed.Spec.Config.Namespaces) != 2 {
 		t.Fatalf("converted K8s = %+v", typed)
+	}
+}
+
+func TestMapUpstreamK8s(t *testing.T) {
+	obj := loadFixture(t, "status-with-ready.json")
+	converted, err := convertUpstream(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view domainscaler.View
+	ready, err := mapUpstream(converted, &view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !view.DryRun || len(view.Namespaces) != 2 || len(view.Periods) != 1 {
+		t.Fatalf("mapped K8s view = %+v", view)
+	}
+	if len(view.Success) != 1 || view.Success[0].Namespace != "staging" || len(view.Failed) != 1 {
+		t.Fatalf("mapped status = %+v", view)
+	}
+	if view.Kind != KindK8s || fmt.Sprint(view.ResourceTypes) != "[deployments statefulsets]" ||
+		fmt.Sprint(view.ExcludeNamespaces) != "[kube-system]" {
+		t.Errorf("mapped K8s spec = %+v", view)
+	}
+	period := view.Periods[0]
+	if period.Name != periodNight || period.Type != domainscaler.PeriodDown || !period.Recurring ||
+		period.Timezone != "Europe/Paris" || period.Start != "19:00" || period.End != "07:00" ||
+		fmt.Sprint(period.Days) != "[all]" {
+		t.Errorf("mapped period = %+v", period)
+	}
+	if view.ObservedGeneration != 3 || view.PeriodType != domainscaler.PeriodDown || view.PeriodName != periodNight {
+		t.Errorf("mapped current period = %+v", view)
+	}
+	wantTransition := time.Date(2026, time.December, 19, 18, 0, 0, 0, time.UTC)
+	if !view.LastTransition.Equal(wantTransition) {
+		t.Errorf("LastTransition = %v, want %v", view.LastTransition, wantTransition)
+	}
+	if view.Success[0].Detail != "scaled to 0" || view.Failed[0].Detail != reasonConflict {
+		t.Errorf("mapped result details = %+v / %+v", view.Success[0], view.Failed[0])
+	}
+	wantReady := &domainscaler.ReadyView{
+		Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed, Message: "1 succeeded, 1 failed",
+	}
+	if ready == nil || *ready != *wantReady {
+		t.Errorf("Ready condition = %+v, want %+v", ready, wantReady)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", view), "super-secret-credentials") {
+		t.Error("view leaks authSecret")
+	}
+}
+
+func TestMapUpstreamGcp(t *testing.T) {
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindGcp,
+		keyMetadata:   map[string]any{keyName: stepVMs, keyGeneration: int64(1)},
+		keySpec: map[string]any{
+			"dryRun": true,
+			keyPeriods: []any{map[string]any{
+				keyType: domainscaler.PeriodUp,
+				keyTime: map[string]any{"fixed": map[string]any{
+					keyStartTime:  "2026-12-19 00:00:00",
+					keyEndTime:    "2026-12-20 00:00:00",
+					"timezone":    "UTC",
+					"once":        true,
+					"gracePeriod": "30s",
+					"reverse":     true,
+				}},
+			}},
+			"resources": map[string]any{"types": []any{"vm-instances"}},
+			"config": map[string]any{
+				"projectId":  "proj-1",
+				"region":     "europe-west1",
+				"authSecret": "gcp-secret",
+			},
+		},
+		keyStatus: map[string]any{
+			"currentPeriod": map[string]any{keyType: domainscaler.PeriodNoAction},
+		},
+	}}
+	converted, err := convertUpstream(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view domainscaler.View
+	ready, err := mapUpstream(converted, &view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Kind != KindGcp || !view.DryRun || view.ProjectID != "proj-1" || view.Region != "europe-west1" {
+		t.Errorf("mapped Gcp view = %+v", view)
+	}
+	if fmt.Sprint(view.ResourceTypes) != "[vm-instances]" || len(view.Periods) != 1 {
+		t.Fatalf("mapped Gcp resources/periods = %+v", view)
+	}
+	period := view.Periods[0]
+	if period.Recurring || !period.Once || !period.Reverse || period.Timezone != "UTC" || period.GracePeriod != "30s" ||
+		period.Start != "2026-12-19 00:00:00" || period.End != "2026-12-20 00:00:00" {
+		t.Errorf("mapped fixed period = %+v", period)
+	}
+	if ready != nil {
+		t.Errorf("Ready condition = %+v, want nil", ready)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", view), "gcp-secret") {
+		t.Error("view leaks authSecret")
+	}
+}
+
+func TestMapUpstreamFlow(t *testing.T) {
+	obj := flowObject([]any{map[string]any{
+		"name": "apps", keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown, "periodName": periodNight,
+		"ready": domainscaler.ReadyTrue, "successCount": int64(12), "failedCount": int64(2),
+	}})
+	converted, err := convertUpstream(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view domainscaler.View
+	ready, err := mapUpstream(converted, &view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Kind != KindFlow || len(view.Steps) != 1 || view.Steps[0].Name != "apps" {
+		t.Fatalf("mapped Flow view = %+v", view)
+	}
+	step := view.Steps[0]
+	if step.Kind != KindK8s || step.PeriodType != domainscaler.PeriodDown || step.PeriodName != periodNight ||
+		step.Ready != domainscaler.ReadyTrue || step.SuccessCount != 12 || step.FailedCount != 2 {
+		t.Errorf("mapped Flow step = %+v", step)
+	}
+	if view.PeriodType != domainscaler.PeriodDown || view.PeriodName != periodNight || len(view.Periods) != 1 {
+		t.Fatalf("mapped Flow periods = %+v", view)
+	}
+	period := view.Periods[0]
+	if !period.Recurring || period.Name != periodNight || period.Type != domainscaler.PeriodDown ||
+		period.Start != "20:00" || period.End != "23:00" || fmt.Sprint(period.Days) != "[mon tue]" {
+		t.Errorf("mapped Flow period = %+v", period)
+	}
+	if ready == nil || ready.Status != readyUnknown || ready.Reason != reasonChildrenNotReady {
+		t.Errorf("Ready condition = %+v", ready)
+	}
+}
+
+func TestMapUpstreamFlowResourcesPresence(t *testing.T) {
+	absent := flowObject(nil)
+	converted, err := convertUpstream(absent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view domainscaler.View
+	if _, err := mapUpstream(converted, &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Steps != nil {
+		t.Fatalf("absent resources steps = %#v, want nil", view.Steps)
+	}
+
+	empty := flowObject([]any{})
+	converted, err = convertUpstream(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = domainscaler.View{}
+	if _, err := mapUpstream(converted, &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Steps == nil || len(view.Steps) != 0 {
+		t.Fatalf("empty resources steps = %#v, want non-nil empty", view.Steps)
 	}
 }
