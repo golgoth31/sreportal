@@ -15,12 +15,18 @@ import (
 
 // decodeNow is 23:00 in Europe/Paris, inside the 19:00-07:00 fixture window.
 const (
-	periodNight = "night"
-	keyName     = "name"
-	keyType     = "type"
-	keyStatus   = "status"
-	keyKind     = "kind"
-	stepVMs     = "vms"
+	periodNight   = "night"
+	keyName       = "name"
+	keyType       = "type"
+	keyStatus     = "status"
+	keyKind       = "kind"
+	keyAPIVersion = "apiVersion"
+	keyMetadata   = "metadata"
+	keySpec       = "spec"
+	keyPeriods    = "periods"
+	stepVMs       = "vms"
+	scalerAPI     = "kubecloudscaler.cloud/v1alpha3"
+	failedAPI     = "api"
 )
 
 var decodeNow = time.Date(2026, time.December, 19, 22, 0, 0, 0, time.UTC)
@@ -66,7 +72,7 @@ func TestDecodeCurrentStatus(t *testing.T) {
 	if view.Failed[0].Namespace != "" {
 		t.Errorf("failed namespace = %q, want empty", view.Failed[0].Namespace)
 	}
-	if view.Failed[0].Name != "api" || view.Failed[0].Detail != "conflict" {
+	if view.Failed[0].Name != failedAPI || view.Failed[0].Detail != "conflict" {
 		t.Errorf("failed row = %+v", view.Failed[0])
 	}
 	if view.Stale {
@@ -172,11 +178,11 @@ func TestDecodeGcp(t *testing.T) {
 	t.Parallel()
 
 	obj := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "kubecloudscaler.cloud/v1alpha3",
-		keyKind:      KindGcp,
-		"metadata":   map[string]any{keyName: stepVMs, "generation": int64(1)},
-		"spec": map[string]any{
-			"periods": []any{map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindGcp,
+		keyMetadata:   map[string]any{keyName: stepVMs, "generation": int64(1)},
+		keySpec: map[string]any{
+			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodUp,
 				"time": map[string]any{"fixed": map[string]any{
 					"startTime": "2026-12-19 00:00:00",
@@ -229,11 +235,11 @@ func flowObject(resources any) *unstructured.Unstructured {
 		status["resources"] = resources
 	}
 	return &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "kubecloudscaler.cloud/v1alpha3",
-		keyKind:      KindFlow,
-		"metadata":   map[string]any{"name": "full-env", "generation": int64(2)},
-		"spec": map[string]any{
-			"periods": []any{map[string]any{
+		keyAPIVersion: scalerAPI,
+		keyKind:       KindFlow,
+		keyMetadata:   map[string]any{keyName: "full-env", "generation": int64(2)},
+		keySpec: map[string]any{
+			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodDown, keyName: periodNight,
 				"time": map[string]any{"recurring": map[string]any{
 					"days": []any{"mon", "tue"}, "startTime": "20:00", "endTime": "23:00",
@@ -249,7 +255,7 @@ func TestDecodeFlowSteps(t *testing.T) {
 
 	view, err := Decode(flowObject([]any{
 		map[string]any{
-			"name": "apps", keyKind: "K8s", "periodType": "down", "periodName": "night",
+			"name": "apps", keyKind: "K8s", "periodType": domainscaler.PeriodDown, "periodName": "night",
 			"ready": "True", "successCount": int64(12),
 		},
 		map[string]any{
@@ -264,7 +270,7 @@ func TestDecodeFlowSteps(t *testing.T) {
 		t.Error("Flow DryRun = true, want false")
 	}
 	want := []domainscaler.Step{
-		{Name: "apps", Kind: "K8s", PeriodType: "down", PeriodName: "night", Ready: "True", SuccessCount: 12},
+		{Name: "apps", Kind: "K8s", PeriodType: domainscaler.PeriodDown, PeriodName: "night", Ready: "True", SuccessCount: 12},
 		{Name: "vms", Kind: "Gcp", Ready: "False", FailedCount: 1},
 	}
 	if len(view.Steps) != len(want) {
