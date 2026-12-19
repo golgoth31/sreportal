@@ -683,6 +683,7 @@ func main() {
 	portalReconciler.SetPortalWriter(portalStore)
 	portalReconciler.SetFQDNWriter(fqdnStore)
 	portalReconciler.SetReleaseWriter(releaseStore)
+	portalReconciler.SetScalerWriter(scalerStore)
 	if err := portalReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Portal")
 		os.Exit(1)

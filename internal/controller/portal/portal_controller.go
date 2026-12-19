@@ -31,6 +31,7 @@ import (
 	domainnetpol "github.com/golgoth31/sreportal/internal/domain/netpol"
 	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/golgoth31/sreportal/internal/reconciler"
@@ -46,6 +47,7 @@ type PortalReconciler struct {
 	fqdnWriter      domaindns.FQDNWriter
 	releaseWriter   domainrelease.ReleaseWriter
 	flowGraphWriter domainnetpol.FlowGraphWriter
+	scalerWriter    domainscaler.Writer
 }
 
 // SetPortalWriter sets the optional PortalWriter used to push read models into the ReadStore.
@@ -68,6 +70,11 @@ func (r *PortalReconciler) SetFlowGraphWriter(w domainnetpol.FlowGraphWriter) {
 	r.flowGraphWriter = w
 }
 
+// SetScalerWriter sets the optional scaler Writer used to purge or refill scaler projections.
+func (r *PortalReconciler) SetScalerWriter(w domainscaler.Writer) {
+	r.scalerWriter = w
+}
+
 // NewPortalReconciler creates a new PortalReconciler with the handler chain.
 // operatorConfig is the (optional) legacy operator configuration; its source
 // settings seed the main portal's DNS CR on first reconcile, falling back to
@@ -75,6 +82,7 @@ func (r *PortalReconciler) SetFlowGraphWriter(w domainnetpol.FlowGraphWriter) {
 func NewPortalReconciler(c client.Client, scheme *runtime.Scheme, cache *remoteclient.Cache, operatorConfig *config.OperatorConfig) *PortalReconciler {
 	handlers := []reconciler.Handler[*sreportalv1alpha1.Portal, portalchain.ChainData]{
 		portalchain.NewCleanupDisabledFeaturesHandler(c),
+		portalchain.NewSyncScalersHandler(c, cache),
 		portalchain.NewEnsureLocalResourcesHandler(c, scheme),
 		portalchain.NewEnsureMainDNSHandler(c, scheme, operatorConfig),
 		portalchain.NewBuildRemoteClientHandler(c, cache),
@@ -135,6 +143,7 @@ func (r *PortalReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			FQDNWriter:      r.fqdnWriter,
 			ReleaseWriter:   r.releaseWriter,
 			FlowGraphWriter: r.flowGraphWriter,
+			ScalerWriter:    r.scalerWriter,
 		},
 	}
 
