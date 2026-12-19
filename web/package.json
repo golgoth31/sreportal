@@ -70,5 +70,10 @@
   },
   "overrides": {
     "@babel/plugin-transform-runtime": "8.1.6"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "fsevents@2.3.3": true,
+    "msw@2.15.0": true
   }
 }
