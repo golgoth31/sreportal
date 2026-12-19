@@ -33,6 +33,19 @@
       "groupName": "go-deps"
     },
     {
+      "description": "Kubernetes 0.38 exige controller-runtime 0.26, pas encore publié ; rester sur 0.37.x tant que CR 0.25.x est la dernière release",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["k8s.io/**"],
+      "excludePackageNames": ["k8s.io/kube-openapi"],
+      "allowedVersions": "<0.38.0"
+    },
+    {
+      "description": "kube-openapi postérieur à 2026-07 tire structured-merge-diff v7, incompatible avec k8s 0.37",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["k8s.io/kube-openapi"],
+      "allowedVersions": "<=0.0.0-20260721132016-d427ff9ee9ad"
+    },
+    {
       "description": "Une PR pour toutes les dépendances web mineures/patch (npm)",
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
