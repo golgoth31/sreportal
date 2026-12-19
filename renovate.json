@@ -49,6 +49,12 @@
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
       "groupName": "web-deps"
+    },
+    {
+      "description": "Garder l'alias typescript sur l'API 6.x tant que typescript-eslint n'accepte pas TS 7",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["typescript"],
+      "allowedVersions": "<7.0.0"
     }
   ]
 }
