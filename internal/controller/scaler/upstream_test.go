@@ -25,6 +25,12 @@ func TestConvertUpstreamK8s(t *testing.T) {
 	if typed.Name != "nightly-downscale" || len(typed.Spec.Config.Namespaces) != 2 {
 		t.Fatalf("converted K8s = %+v", typed)
 	}
+	if typed.Spec.Config.AuthSecret != nil {
+		t.Errorf("typed AuthSecret = %q, want nil", *typed.Spec.Config.AuthSecret)
+	}
+	if got, _, _ := unstructured.NestedString(obj.Object, keySpec, "config", "authSecret"); got != "super-secret-credentials" {
+		t.Errorf("conversion mutated input authSecret = %q", got)
+	}
 }
 
 func TestMapUpstreamK8s(t *testing.T) {
@@ -108,6 +114,13 @@ func TestMapUpstreamGcp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	typed, ok := converted.(*v1alpha3.Gcp)
+	if !ok {
+		t.Fatalf("converted type = %T, want *v1alpha3.Gcp", converted)
+	}
+	if typed.Spec.Config.AuthSecret != nil {
+		t.Errorf("typed AuthSecret = %q, want nil", *typed.Spec.Config.AuthSecret)
+	}
 	var view domainscaler.View
 	ready, err := mapUpstream(converted, &view)
 	if err != nil {
@@ -164,6 +177,53 @@ func TestMapUpstreamFlow(t *testing.T) {
 	}
 	if ready == nil || ready.Status != readyUnknown || ready.Reason != reasonChildrenNotReady {
 		t.Errorf("Ready condition = %+v", ready)
+	}
+}
+
+func TestConvertUpstreamFlowStripsNestedAuthSecrets(t *testing.T) {
+	obj := flowObject(nil)
+	const (
+		k8sSecret = "flow-k8s-secret"
+		gcpSecret = "flow-gcp-secret"
+	)
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyName: "apps", "config": map[string]any{"authSecret": k8sSecret},
+	}}, keySpec, "resources", "k8s"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyName: stepVMs, "config": map[string]any{"authSecret": gcpSecret},
+	}}, keySpec, "resources", "gcp"); err != nil {
+		t.Fatal(err)
+	}
+
+	converted, err := convertUpstream(obj)
+	if err != nil {
+		t.Fatalf("convertUpstream: %v", err)
+	}
+	typed, ok := converted.(*v1alpha3.Flow)
+	if !ok {
+		t.Fatalf("converted type = %T, want *v1alpha3.Flow", converted)
+	}
+	if len(typed.Spec.Resources.K8s) != 1 || typed.Spec.Resources.K8s[0].Config.AuthSecret != nil {
+		t.Errorf("typed Flow K8s config = %+v, want nil AuthSecret", typed.Spec.Resources.K8s)
+	}
+	if len(typed.Spec.Resources.Gcp) != 1 || typed.Spec.Resources.Gcp[0].Config.AuthSecret != nil {
+		t.Errorf("typed Flow Gcp config = %+v, want nil AuthSecret", typed.Spec.Resources.Gcp)
+	}
+	rawK8s := obj.Object[keySpec].(map[string]any)["resources"].(map[string]any)["k8s"].([]any)[0].(map[string]any)
+	if got := rawK8s["config"].(map[string]any)["authSecret"]; got != k8sSecret {
+		t.Errorf("conversion mutated input K8s authSecret = %v", got)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	for _, secret := range []string{k8sSecret, gcpSecret} {
+		if strings.Contains(fmt.Sprintf("%+v", view), secret) {
+			t.Errorf("domain view exposes %q", secret)
+		}
 	}
 }
 

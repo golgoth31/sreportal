@@ -2,6 +2,7 @@ package scaler
 
 import (
 	"fmt"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -75,11 +76,16 @@ func fillWindow(w *domainscaler.PeriodWindow, m map[string]any) {
 	w.Reverse, _ = m["reverse"].(bool)
 }
 
-// decodeLegacyFlowStatus preserves current-period result rows that are not
+// decodeLegacyFlowStatus preserves current-period fields that are not
 // represented by the upstream FlowStatus API.
 func decodeLegacyFlowStatus(obj *unstructured.Unstructured, view *domainscaler.View) {
 	status, _ := obj.Object["status"].(map[string]any)
 	period, _ := status["currentPeriod"].(map[string]any)
+	if ts := str(period, "lastTransitionTime"); ts != "" {
+		if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
+			view.LastTransition = parsed
+		}
+	}
 	view.Success = successRows(period["success"])
 	view.Failed = failedRows(period["failed"])
 }
@@ -122,9 +128,16 @@ func observedGenerationPresent(obj *unstructured.Unstructured) bool {
 }
 
 func setObservedGenerationStale(obj *unstructured.Unstructured, view *domainscaler.View) {
-	if observedGenerationPresent(obj) {
-		view.Stale = view.ObservedGeneration < view.Generation
+	if !observedGenerationPresent(obj) {
+		return
 	}
+	status, _ := obj.Object["status"].(map[string]any)
+	observed, ok := int64Value(status["observedGeneration"])
+	if !ok {
+		return
+	}
+	view.ObservedGeneration = observed
+	view.Stale = observed < view.Generation
 }
 
 func flowResourcesPresent(obj *unstructured.Unstructured) bool {

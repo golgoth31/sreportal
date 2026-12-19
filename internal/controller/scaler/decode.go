@@ -32,8 +32,9 @@ const readyConditionType = "Ready"
 // into a domain view.
 //
 // The returned view has an empty Portal: the reconciler sets it. Every slice
-// on the view is freshly allocated, so the view never aliases obj. The
-// spec.config.authSecret field is never read.
+// on the view is freshly allocated, so the view never aliases obj. Every
+// authSecret key is stripped from the typed conversion copy and is never
+// exposed in the view.
 //
 // For Flow objects, Steps is built from status.resources when that field is
 // present (an empty list gives an empty, non-nil slice). When it is absent,
@@ -67,16 +68,31 @@ func Decode(obj *unstructured.Unstructured, now time.Time) (domainscaler.View, e
 		Kind: obj.GetKind(), Name: obj.GetName(), UID: string(obj.GetUID()), Generation: obj.GetGeneration(),
 	}
 	typed, convertErr := convertUpstream(obj)
+	var legacyPeriods []domainscaler.PeriodWindow
+	var legacyErr error
 	if convertErr != nil {
-		if legacyErr := decodeLegacySpec(obj, &view); legacyErr != nil {
-			view.ScheduleError = legacyErr.Error()
-			return view, nil
+		legacyErr = decodeLegacySpec(obj, &view)
+		if legacyErr == nil {
+			return view, convertErr
 		}
-		return view, convertErr
+
+		// Reconvert without periods to distinguish a schedule-only failure from
+		// an unrelated invalid field, which must still be returned to the caller.
+		legacyPeriods = view.Periods
+		withoutPeriods := obj.DeepCopy()
+		unstructured.RemoveNestedField(withoutPeriods.Object, "spec", "periods")
+		typed, convertErr = convertUpstream(withoutPeriods)
+		if convertErr != nil {
+			return view, convertErr
+		}
 	}
 	ready, mapErr := mapUpstream(typed, &view)
 	if mapErr != nil {
 		return view, mapErr
+	}
+	if legacyErr != nil {
+		view.Periods = legacyPeriods
+		view.ScheduleError = legacyErr.Error()
 	}
 	if obj.GetKind() == KindFlow {
 		decodeLegacyFlowStatus(obj, &view)
@@ -88,6 +104,9 @@ func Decode(obj *unstructured.Unstructured, now time.Time) (domainscaler.View, e
 	}
 	setObservedGenerationStale(obj, &view)
 	view.Ready = domainscaler.DeriveReady(ready, view.PeriodType, len(view.Failed))
+	if view.ScheduleError != "" {
+		return view, nil
+	}
 
 	res, err := domainscaler.EvaluateSchedule(view.Periods, now)
 	if err != nil {

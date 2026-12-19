@@ -18,6 +18,9 @@ func convertUpstream(obj *unstructured.Unstructured) (runtime.Object, error) {
 	if obj == nil {
 		return nil, errors.New("convert scaler: nil object")
 	}
+	input := obj.DeepCopy()
+	stripAuthSecrets(input.Object["spec"])
+
 	var out runtime.Object
 	switch obj.GetKind() {
 	case KindK8s:
@@ -29,10 +32,25 @@ func convertUpstream(obj *unstructured.Unstructured) (runtime.Object, error) {
 	default:
 		return nil, fmt.Errorf("convert scaler: unsupported kind %q", obj.GetKind())
 	}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, out); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(input.Object, out); err != nil {
 		return nil, fmt.Errorf("convert scaler %s: %w", obj.GetKind(), err)
 	}
 	return out, nil
+}
+
+// stripAuthSecrets removes every authSecret key from a copied spec subtree.
+func stripAuthSecrets(value any) {
+	switch typed := value.(type) {
+	case map[string]any:
+		delete(typed, "authSecret")
+		for _, nested := range typed {
+			stripAuthSecrets(nested)
+		}
+	case []any:
+		for _, nested := range typed {
+			stripAuthSecrets(nested)
+		}
+	}
 }
 
 func mapUpstream(obj runtime.Object, view *domainscaler.View) (*domainscaler.ReadyView, error) {

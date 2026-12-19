@@ -55,6 +55,17 @@ func loadFixture(t *testing.T, name string) *unstructured.Unstructured {
 	return obj
 }
 
+func setMalformedRecurringDays(t *testing.T, obj *unstructured.Unstructured) {
+	t.Helper()
+
+	periods, _, _ := unstructured.NestedSlice(obj.Object, keySpec, keyPeriods)
+	rec := periods[0].(map[string]any)[keyTime].(map[string]any)["recurring"].(map[string]any)
+	rec["days"] = []any{"mon", int64(2)}
+	if err := unstructured.SetNestedSlice(obj.Object, periods, keySpec, keyPeriods); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDecodeCurrentStatus(t *testing.T) {
 	t.Parallel()
 
@@ -477,5 +488,110 @@ func TestDecodeObservedGenerationPresence(t *testing.T) {
 	}
 	if !view.Stale {
 		t.Fatal("explicit zero observedGeneration with generation 3 must mark the view stale")
+	}
+}
+
+func TestDecodeMalformedDaysPreservesStatus(t *testing.T) {
+	obj := loadFixture(t, "status-with-ready.json")
+	setMalformedRecurringDays(t, obj)
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if !strings.Contains(view.ScheduleError, "days") {
+		t.Fatalf("ScheduleError = %q, want malformed days", view.ScheduleError)
+	}
+	if view.ObservedGeneration != 3 || view.Stale {
+		t.Errorf("generations = %d/%d, stale %v; want observed 3 and not stale", view.ObservedGeneration, view.Generation, view.Stale)
+	}
+	if view.PeriodType != domainscaler.PeriodDown || view.PeriodName != periodNight {
+		t.Errorf("current period = %s/%s, want down/night", view.PeriodType, view.PeriodName)
+	}
+	if len(view.Success) != 1 || len(view.Failed) != 1 || view.Failed[0].Detail != reasonConflict {
+		t.Errorf("status rows = %+v / %+v, want one success and one conflict", view.Success, view.Failed)
+	}
+	wantTransition := time.Date(2026, time.December, 19, 18, 0, 0, 0, time.UTC)
+	if !view.LastTransition.Equal(wantTransition) {
+		t.Errorf("LastTransition = %v, want %v", view.LastTransition, wantTransition)
+	}
+	wantReady := domainscaler.ReadyView{
+		Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed, Message: "1 succeeded, 1 failed",
+	}
+	if view.Ready != wantReady {
+		t.Errorf("Ready = %+v, want %+v", view.Ready, wantReady)
+	}
+}
+
+func TestDecodeMalformedDaysPreservesLegacyFlow(t *testing.T) {
+	obj := flowObject([]any{map[string]any{
+		keyName: "apps", keyKind: KindK8s, keyPeriodType: domainscaler.PeriodDown,
+		"periodName": periodNight, "ready": domainscaler.ReadyTrue, "successCount": int64(12),
+	}})
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyKind: typeDeployments, keyName: "web", "comment": "scaled to 0",
+	}}, keyStatus, "currentPeriod", "success"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{
+		keyKind: typeDeployments, keyName: failedAPI, keyReason: reasonConflict,
+	}}, keyStatus, "currentPeriod", "failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedField(obj.Object, int64(1), keyStatus, "observedGeneration"); err != nil {
+		t.Fatal(err)
+	}
+	unstructured.RemoveNestedField(obj.Object, keyStatus, "conditions")
+	setMalformedRecurringDays(t, obj)
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if !strings.Contains(view.ScheduleError, "days") {
+		t.Fatalf("ScheduleError = %q, want malformed days", view.ScheduleError)
+	}
+	if view.ObservedGeneration != 1 || !view.Stale {
+		t.Errorf("generations = %d/%d, stale %v; want observed 1 and stale", view.ObservedGeneration, view.Generation, view.Stale)
+	}
+	if len(view.Success) != 1 || view.Success[0].Detail != "scaled to 0" ||
+		len(view.Failed) != 1 || view.Failed[0].Detail != reasonConflict {
+		t.Errorf("legacy rows = %+v / %+v", view.Success, view.Failed)
+	}
+	if len(view.Steps) != 1 || view.Steps[0].Name != "apps" || view.Steps[0].SuccessCount != 12 {
+		t.Errorf("Steps = %+v, want typed apps resource", view.Steps)
+	}
+	wantReady := domainscaler.ReadyView{Status: domainscaler.ReadyFalse, Reason: domainscaler.ReasonScalingFailed}
+	if view.Ready != wantReady {
+		t.Errorf("Ready = %+v, want derived %+v", view.Ready, wantReady)
+	}
+}
+
+func TestDecodeTypedConversionErrorWithMalformedDays(t *testing.T) {
+	obj := loadFixture(t, "status-current.json")
+	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", keySpec, "dryRun"); err != nil {
+		t.Fatal(err)
+	}
+	setMalformedRecurringDays(t, obj)
+
+	_, err := Decode(obj, decodeNow)
+	if err == nil {
+		t.Fatal("Decode: want the unrelated dryRun conversion error")
+	}
+}
+
+func TestDecodeLegacyFlowLastTransitionTime(t *testing.T) {
+	obj := flowObject(nil)
+	if err := unstructured.SetNestedField(obj.Object, "2026-12-19T18:00:00Z", keyStatus, "currentPeriod", "lastTransitionTime"); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := Decode(obj, decodeNow)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	want := time.Date(2026, time.December, 19, 18, 0, 0, 0, time.UTC)
+	if !view.LastTransition.Equal(want) {
+		t.Errorf("LastTransition = %v, want RFC3339 value %v", view.LastTransition, want)
 	}
 }
