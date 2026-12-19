@@ -22,6 +22,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -43,6 +44,9 @@ const (
 	cloudScalerOff   = false
 	cloudScalerOn    = true
 	networkPolicyOff = false
+	remotePortalName = "prod-us"
+	keptRemoteScaler = "kept-remote"
+	unreachableURL   = "http://127.0.0.1:1"
 )
 
 func TestFlagOffPurgesAndStaysEmpty(t *testing.T) {
@@ -119,6 +123,60 @@ func TestFlagOnRefills(t *testing.T) {
 	}
 	if views[0].Portal != tPortalMain {
 		t.Errorf("Portal = %q, want %q", views[0].Portal, tPortalMain)
+	}
+}
+
+func TestRemoteScalerFetchFailureContinuesChain(t *testing.T) {
+	ctx := context.Background()
+	store := scalerreadstore.NewStore()
+	if err := store.Upsert(ctx, domainscaler.View{
+		Portal: remotePortalName,
+		Kind:   kindK8s,
+		Name:   keptRemoteScaler,
+	}); err != nil {
+		t.Fatalf("seed store: %v", err)
+	}
+
+	portal := &sreportalv1alpha1.Portal{
+		Name:      remotePortalName,
+		Namespace: portalNS,
+		Spec: sreportalv1alpha1.PortalSpec{
+			Title: "Remote US",
+			Remote: &sreportalv1alpha1.RemotePortalSpec{
+				URL:    unreachableURL,
+				Portal: tPortalMain,
+			},
+			Features: &sreportalv1alpha1.PortalFeatures{
+				CloudScaler:   new(cloudScalerOn),
+				NetworkPolicy: new(networkPolicyOff),
+			},
+		},
+	}
+	cli := newScalerPortalClient(t, portal)
+	r := portalctrl.NewPortalReconciler(cli, cli.Scheme(), remoteclient.NewCache(remoteclient.WithRetryAttempts(1)), nil)
+	r.SetScalerWriter(store)
+
+	if _, err := r.Reconcile(ctx, ctrl.Request{
+		Namespace: portalNS,
+		Name:      remotePortalName,
+	}); err != nil {
+		t.Fatalf("Portal reconcile: %v", err)
+	}
+
+	views, err := store.List(ctx, remotePortalName)
+	if err != nil {
+		t.Fatalf("List(%s): %v", remotePortalName, err)
+	}
+	if len(views) != 1 || views[0].Name != keptRemoteScaler {
+		t.Fatalf("List(%s) = %+v, want previous slice kept", remotePortalName, views)
+	}
+
+	got := &sreportalv1alpha1.Portal{}
+	if err := cli.Get(ctx, types.NamespacedName{Namespace: portalNS, Name: remotePortalName}, got); err != nil {
+		t.Fatalf("get portal: %v", err)
+	}
+	if got.Status.RemoteSync == nil || got.Status.RemoteSync.LastSyncError == "" {
+		t.Fatalf("later chain work did not run: status = %+v", got.Status)
 	}
 }
 

@@ -19,20 +19,18 @@ package chain
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	sreportalv1alpha1 "github.com/golgoth31/sreportal/api/v1alpha1"
-	"github.com/golgoth31/sreportal/internal/adapter"
 	scalerctrl "github.com/golgoth31/sreportal/internal/controller/scaler"
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/log"
+	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/golgoth31/sreportal/internal/reconciler"
 	"github.com/golgoth31/sreportal/internal/remoteclient"
 	"github.com/golgoth31/sreportal/internal/tlsutil"
@@ -41,9 +39,6 @@ import (
 const (
 	scalerGroup   = "kubecloudscaler.cloud"
 	scalerVersion = "v1alpha3"
-	defaultPortal = "main"
-	flowLabel     = "flow"
-	resourceLabel = "resource"
 )
 
 var scalerKinds = []string{scalerctrl.KindK8s, scalerctrl.KindGcp, scalerctrl.KindFlow}
@@ -86,14 +81,20 @@ func (h *SyncScalersHandler) Handle(ctx context.Context, rc *reconciler.Reconcil
 }
 
 func (h *SyncScalersHandler) syncRemote(ctx context.Context, portal *sreportalv1alpha1.Portal, writer domainscaler.Writer) error {
+	remoteLog := log.Default().WithName("portal").WithName("remote")
+
 	remoteClient, err := h.remoteClientFor(ctx, portal)
 	if err != nil {
-		return fmt.Errorf("build remote client for portal %s: %w", portal.Name, err)
+		metrics.PortalRemoteSyncErrorsTotal.WithLabelValues(portal.Name).Inc()
+		remoteLog.Warn("failed to build remote client for scaler sync", "name", portal.Name, "url", portal.Spec.Remote.URL, "error", err.Error())
+		return nil
 	}
 
 	views, err := remoteClient.FetchScalers(ctx, portal.Spec.Remote.URL, portal.Spec.Remote.Portal)
 	if err != nil {
-		return fmt.Errorf("fetch remote scalers for portal %s: %w", portal.Name, err)
+		metrics.PortalRemoteSyncErrorsTotal.WithLabelValues(portal.Name).Inc()
+		remoteLog.Warn("failed to fetch scalers from remote portal", "name", portal.Name, "url", portal.Spec.Remote.URL, "remotePortal", portal.Spec.Remote.Portal, "error", err.Error())
+		return nil
 	}
 	if err := writer.ReplacePortal(ctx, portal.Name, views); err != nil {
 		return fmt.Errorf("replace remote scaler projection for portal %s: %w", portal.Name, err)
@@ -109,13 +110,14 @@ func (h *SyncScalersHandler) refillLocal(ctx context.Context, portal *sreportalv
 
 	now := h.now()
 	views := make([]domainscaler.View, 0)
+	childObjects := append(append([]unstructured.Unstructured{}, listed[scalerctrl.KindK8s]...), listed[scalerctrl.KindGcp]...)
 	for _, kind := range scalerKinds {
 		for i := range listed[kind] {
 			obj := listed[kind][i]
-			if _, child := flowParentName(&obj); child {
+			if _, child := scalerctrl.FlowParentName(&obj); child {
 				continue
 			}
-			if portalOf(&obj) != portal.Name {
+			if scalerctrl.PortalOf(&obj) != portal.Name {
 				continue
 			}
 			view, err := scalerctrl.Decode(&obj, now)
@@ -124,7 +126,8 @@ func (h *SyncScalersHandler) refillLocal(ctx context.Context, portal *sreportalv
 			}
 			view.Portal = portal.Name
 			if view.Kind == scalerctrl.KindFlow {
-				if err := fillFlowSteps(listed, &obj, &view, now); err != nil {
+				children := scalerctrl.FlowChildren(childObjects, obj.GetName())
+				if err := scalerctrl.JoinFlowSteps(children, &view, now); err != nil {
 					return err
 				}
 			}
@@ -196,110 +199,4 @@ func (h *SyncScalersHandler) remoteClientFor(ctx context.Context, portal *srepor
 		return nil, fmt.Errorf("build TLS config: %w", err)
 	}
 	return remoteclient.NewClient(remoteclient.WithTLSConfig(tlsConfig)), nil
-}
-
-func fillFlowSteps(listed map[string][]unstructured.Unstructured, flow *unstructured.Unstructured, view *domainscaler.View, now time.Time) error {
-	children := flowChildren(listed, flow.GetName())
-	if view.Steps != nil {
-		return attachChildFailures(children, view, now)
-	}
-	steps := make([]domainscaler.Step, 0, len(children))
-	for i := range children {
-		step, err := stepFromChild(&children[i], now)
-		if err != nil {
-			return err
-		}
-		steps = append(steps, step)
-	}
-	view.Steps = steps
-	return nil
-}
-
-func flowChildren(listed map[string][]unstructured.Unstructured, flowName string) []unstructured.Unstructured {
-	var owned, labeled []unstructured.Unstructured
-	for _, kind := range []string{scalerctrl.KindK8s, scalerctrl.KindGcp} {
-		for i := range listed[kind] {
-			obj := listed[kind][i]
-			if parent, ok := flowParentName(&obj); ok && parent == flowName {
-				owned = append(owned, obj)
-				continue
-			}
-			if obj.GetLabels()[flowLabel] == flowName {
-				labeled = append(labeled, obj)
-			}
-		}
-	}
-	if len(owned) > 0 {
-		return owned
-	}
-	return labeled
-}
-
-func attachChildFailures(children []unstructured.Unstructured, view *domainscaler.View, now time.Time) error {
-	byName := make(map[string]unstructured.Unstructured, len(children))
-	for i := range children {
-		byName[stepName(&children[i])] = children[i]
-	}
-	for i := range view.Steps {
-		child, ok := byName[view.Steps[i].Name]
-		if !ok {
-			continue
-		}
-		decoded, err := scalerctrl.Decode(&child, now)
-		if err != nil {
-			return err
-		}
-		view.Steps[i].Failed = decoded.Failed
-	}
-	return nil
-}
-
-func stepFromChild(obj *unstructured.Unstructured, now time.Time) (domainscaler.Step, error) {
-	view, err := scalerctrl.Decode(obj, now)
-	if err != nil {
-		return domainscaler.Step{}, err
-	}
-	return domainscaler.Step{
-		Name:         stepName(obj),
-		Kind:         view.Kind,
-		PeriodType:   view.PeriodType,
-		PeriodName:   view.PeriodName,
-		Ready:        view.Ready.Status,
-		SuccessCount: int32(len(view.Success)), //nolint:gosec // status row counts fit in int32
-		FailedCount:  int32(len(view.Failed)),  //nolint:gosec // status row counts fit in int32
-		Failed:       view.Failed,
-	}, nil
-}
-
-func portalOf(obj *unstructured.Unstructured) string {
-	if v := obj.GetAnnotations()[adapter.PortalAnnotationKey]; v != "" {
-		return v
-	}
-	return defaultPortal
-}
-
-func flowParentName(obj *unstructured.Unstructured) (string, bool) {
-	ref := metav1.GetControllerOf(obj)
-	if ref == nil {
-		return "", false
-	}
-	if ref.Kind != scalerctrl.KindFlow {
-		return "", false
-	}
-	if apiGroup(ref.APIVersion) != scalerGroup {
-		return "", false
-	}
-	return ref.Name, true
-}
-
-func apiGroup(apiVersion string) string {
-	group, _, _ := strings.Cut(apiVersion, "/")
-	return group
-}
-
-func stepName(obj *unstructured.Unstructured) string {
-	if name := obj.GetLabels()[resourceLabel]; name != "" {
-		return name
-	}
-	return obj.GetName()
 }

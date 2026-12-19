@@ -8,7 +8,6 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
@@ -16,7 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	sreportalv1alpha1 "github.com/golgoth31/sreportal/api/v1alpha1"
-	"github.com/golgoth31/sreportal/internal/adapter"
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/log"
 )
@@ -136,7 +134,7 @@ func (k *kindReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 }
 
 func (r *Reconciler) projectObject(ctx context.Context, obj *unstructured.Unstructured) (ctrl.Result, error) {
-	if parent, ok := flowParentName(obj); ok {
+	if parent, ok := FlowParentName(obj); ok {
 		r.rememberChild(obj.GetKind(), obj.GetName(), parent)
 		return r.projectFlowNamed(ctx, parent)
 	}
@@ -148,7 +146,7 @@ func (r *Reconciler) projectStandalone(ctx context.Context, obj *unstructured.Un
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	view.Portal = portalOf(obj)
+	view.Portal = PortalOf(obj)
 	if view.Kind == KindFlow {
 		if err := r.fillFlowSteps(ctx, obj, &view); err != nil {
 			return ctrl.Result{}, err
@@ -197,6 +195,9 @@ func (r *Reconciler) cloudScalerEnabled(ctx context.Context, portalName string) 
 		}
 		return false, fmt.Errorf("get portal %s/%s: %w", r.portalNamespace, portalName, err)
 	}
+	if portal.Spec.Remote != nil {
+		return false, nil
+	}
 	return portal.Spec.Features.IsCloudScalerEnabled(), nil
 }
 
@@ -208,64 +209,19 @@ func (r *Reconciler) fillFlowSteps(ctx context.Context, flow *unstructured.Unstr
 	for i := range children {
 		r.rememberChild(children[i].GetKind(), children[i].GetName(), flow.GetName())
 	}
-	if view.Steps != nil {
-		return r.attachChildFailures(children, view)
-	}
-	steps := make([]domainscaler.Step, 0, len(children))
-	now := r.now()
-	for i := range children {
-		step, err := stepFromChild(&children[i], now)
-		if err != nil {
-			return err
-		}
-		steps = append(steps, step)
-	}
-	view.Steps = steps
-	return nil
-}
-
-func (r *Reconciler) attachChildFailures(children []unstructured.Unstructured, view *domainscaler.View) error {
-	now := r.now()
-	byName := make(map[string]unstructured.Unstructured, len(children))
-	for i := range children {
-		byName[stepName(&children[i])] = children[i]
-	}
-	for i := range view.Steps {
-		child, ok := byName[view.Steps[i].Name]
-		if !ok {
-			continue
-		}
-		decoded, err := Decode(&child, now)
-		if err != nil {
-			return err
-		}
-		view.Steps[i].Failed = decoded.Failed
-	}
-	return nil
+	return JoinFlowSteps(children, view, r.now())
 }
 
 func (r *Reconciler) listFlowChildren(ctx context.Context, flowName string) ([]unstructured.Unstructured, error) {
-	var owned, labeled []unstructured.Unstructured
+	var objects []unstructured.Unstructured
 	for _, kind := range []string{KindK8s, KindGcp} {
 		items, err := r.listKind(ctx, kind)
 		if err != nil {
 			return nil, err
 		}
-		for i := range items {
-			obj := items[i]
-			if parent, ok := flowParentName(&obj); ok && parent == flowName {
-				owned = append(owned, obj)
-				continue
-			}
-			if obj.GetLabels()[flowLabel] == flowName {
-				labeled = append(labeled, obj)
-			}
-		}
+		objects = append(objects, items...)
 	}
-	if len(owned) > 0 {
-		return owned, nil
-	}
-	return labeled, nil
+	return FlowChildren(objects, flowName), nil
 }
 
 func (r *Reconciler) listKind(ctx context.Context, kind string) ([]unstructured.Unstructured, error) {
@@ -370,56 +326,6 @@ func newUnstructured(kind string) *unstructured.Unstructured {
 		Group: scalerGroup, Version: scalerVersion, Kind: kind,
 	})
 	return obj
-}
-
-func portalOf(obj *unstructured.Unstructured) string {
-	if v := obj.GetAnnotations()[adapter.PortalAnnotationKey]; v != "" {
-		return v
-	}
-	return defaultPortal
-}
-
-func flowParentName(obj *unstructured.Unstructured) (string, bool) {
-	ref := metav1.GetControllerOf(obj)
-	if ref == nil {
-		return "", false
-	}
-	if ref.Kind != KindFlow {
-		return "", false
-	}
-	if apiGroup(ref.APIVersion) != scalerGroup {
-		return "", false
-	}
-	return ref.Name, true
-}
-
-func apiGroup(apiVersion string) string {
-	group, _, _ := strings.Cut(apiVersion, "/")
-	return group
-}
-
-func stepName(obj *unstructured.Unstructured) string {
-	if name := obj.GetLabels()[resourceLabel]; name != "" {
-		return name
-	}
-	return obj.GetName()
-}
-
-func stepFromChild(obj *unstructured.Unstructured, now time.Time) (domainscaler.Step, error) {
-	view, err := Decode(obj, now)
-	if err != nil {
-		return domainscaler.Step{}, err
-	}
-	return domainscaler.Step{
-		Name:         stepName(obj),
-		Kind:         view.Kind,
-		PeriodType:   view.PeriodType,
-		PeriodName:   view.PeriodName,
-		Ready:        view.Ready.Status,
-		SuccessCount: int32(len(view.Success)), //nolint:gosec // status row counts fit in int32
-		FailedCount:  int32(len(view.Failed)),  //nolint:gosec // status row counts fit in int32
-		Failed:       view.Failed,
-	}, nil
 }
 
 func requeueAfter(next, now time.Time) time.Duration {

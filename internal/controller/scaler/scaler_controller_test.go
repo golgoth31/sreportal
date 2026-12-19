@@ -20,13 +20,14 @@ import (
 )
 
 const (
-	portalNS      = "sreportal-system"
-	portalMain    = "main"
-	portalProd    = "production"
-	flowNightly   = "nightly"
-	childApps     = "flow-nightly-apps"
-	stepApps      = "apps"
-	standaloneK8s = "nightly-downscale"
+	portalNS         = "sreportal-system"
+	portalMain       = "main"
+	portalProd       = "production"
+	flowNightly      = "nightly"
+	childApps        = "flow-nightly-apps"
+	stepApps         = "apps"
+	standaloneK8s    = "nightly-downscale"
+	portalAnnotation = "sreportal.io/portal"
 )
 
 func TestDefaultPortalIsMain(t *testing.T) {
@@ -52,7 +53,7 @@ func TestAnnotationRoutesPortal(t *testing.T) {
 	t.Parallel()
 
 	store := scalerreadstore.NewStore()
-	obj := k8sScaler(standaloneK8s, map[string]string{"sreportal.io/portal": portalProd})
+	obj := k8sScaler(standaloneK8s, map[string]string{portalAnnotation: portalProd})
 	r := newTestReconciler(t, store, mainPortal(), obj)
 	reconcileName(t, r, standaloneK8s)
 
@@ -118,6 +119,27 @@ func TestCRDAvailableWhenServed(t *testing.T) {
 	}
 	if CRDAvailable(nil) {
 		t.Fatal("CRDAvailable(nil) = true, want false")
+	}
+}
+
+func TestRemotePortalSkipsLocalProjection(t *testing.T) {
+	t.Parallel()
+
+	store := scalerreadstore.NewStore()
+	remote := &sreportalv1alpha1.Portal{
+		Name:      portalProd,
+		Namespace: portalNS,
+		Spec: sreportalv1alpha1.PortalSpec{
+			Title:  "Production",
+			Remote: &sreportalv1alpha1.RemotePortalSpec{URL: "http://remote.example/", Portal: portalMain},
+		},
+	}
+	obj := k8sScaler(standaloneK8s, map[string]string{portalAnnotation: portalProd})
+	r := newTestReconciler(t, store, remote, obj)
+	reconcileName(t, r, standaloneK8s)
+
+	if got := listPortal(t, store, portalProd); len(got) != 0 {
+		t.Errorf("List(production) = %+v, want empty for a remote portal", got)
 	}
 }
 
@@ -355,7 +377,7 @@ func flowScaler() *unstructured.Unstructured {
 }
 
 func flowChild(name, flow, resource string) *unstructured.Unstructured {
-	obj := k8sScaler(name, map[string]string{"sreportal.io/portal": portalProd})
+	obj := k8sScaler(name, map[string]string{portalAnnotation: portalProd})
 	obj.SetLabels(map[string]string{"flow": flow, "resource": resource})
 	obj.SetOwnerReferences([]metav1.OwnerReference{{
 		APIVersion: scalerAPI,
