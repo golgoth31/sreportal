@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.39.1](https://github.com/golgoth31/sreportal/compare/v1.39.0...v1.39.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** update go-deps ([#402](https://github.com/golgoth31/sreportal/issues/402)) ([b298398](https://github.com/golgoth31/sreportal/commit/b298398b430a91b674a535ea8a85564af0fc6cfd))
+* **deps:** update web-deps to v2.4.2 ([#403](https://github.com/golgoth31/sreportal/issues/403)) ([75d2efb](https://github.com/golgoth31/sreportal/commit/75d2efb137c1aaed1657c0b58767b1536af04477))
+
 ## [1.39.0](https://github.com/golgoth31/sreportal/compare/v1.38.1...v1.39.0) (2026-12-20)
 
 
