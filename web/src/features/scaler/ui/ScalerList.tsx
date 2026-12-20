@@ -1,5 +1,5 @@
 import { AlertTriangleIcon, ChevronDownIcon, SearchXIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -212,39 +212,31 @@ function ReadyBadge({
   reason: string;
   message: string;
 }) {
+  let badge: ReactNode;
   if (ready === "False") {
-    const badge = (
+    badge = (
       <Badge variant="destructive">
         {reason ? `Not ready: ${reason}` : "Not ready"}
       </Badge>
     );
-    if (!message) return badge;
-    return (
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>{badge}</TooltipTrigger>
-          <TooltipContent>{message}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    );
-  }
-  if (ready === "Unknown") {
-    const badge = (
+  } else if (ready === "Unknown") {
+    badge = (
       <Badge variant="secondary">
         {reason ? `Ready unknown: ${reason}` : "Ready unknown"}
       </Badge>
     );
-    if (!message) return badge;
-    return (
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>{badge}</TooltipTrigger>
-          <TooltipContent>{message}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    );
+  } else {
+    return null;
   }
-  return null;
+  if (!message) return badge;
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{badge}</TooltipTrigger>
+        <TooltipContent>{message}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
 }
 
 function PeriodList({ scaler }: { scaler: Scaler }) {
