@@ -10,7 +10,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/go-containerregistry v0.22.1
-	github.com/kubecloudscaler/kubecloudscaler v1.13.1
+	github.com/kubecloudscaler/kubecloudscaler v1.13.2
 	github.com/labstack/echo/v5 v5.5.0
 	github.com/mark3labs/mcp-go v1.10.0
 	github.com/onsi/ginkgo/v2 v2.39.1
