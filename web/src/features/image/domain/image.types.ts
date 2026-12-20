@@ -174,3 +174,23 @@ export function groupImagesByRegistry(images: readonly Image[]): ImageGroup[] {
       };
     });
 }
+
+/** Visible workloads grouped by namespace, both sorted by name. */
+export function groupWorkloadsByNamespace(
+  workloads: readonly WorkloadRef[],
+): { namespace: string; items: WorkloadRef[] }[] {
+  const map = new Map<string, WorkloadRef[]>();
+  for (const w of workloads) {
+    if (w.hidden) continue;
+    if (!map.has(w.namespace)) map.set(w.namespace, []);
+    map.get(w.namespace)!.push(w);
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([namespace, items]) => ({
+      namespace,
+      items: [...items].sort((a, b) =>
+        `${a.kind}/${a.name}`.localeCompare(`${b.kind}/${b.name}`),
+      ),
+    }));
+}

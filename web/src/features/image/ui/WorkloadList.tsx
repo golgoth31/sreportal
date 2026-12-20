@@ -1,31 +1,15 @@
 import { BoxIcon, PackagePlusIcon, WandSparklesIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import type { WorkloadRef } from "../domain/image.types";
+import {
+  groupWorkloadsByNamespace,
+  type WorkloadRef,
+} from "../domain/image.types";
 
 interface WorkloadListProps {
   workloads: readonly WorkloadRef[];
   variant?: "compact" | "full";
   className?: string;
-}
-
-export function groupWorkloadsByNamespace(
-  workloads: readonly WorkloadRef[],
-): { namespace: string; items: WorkloadRef[] }[] {
-  const map = new Map<string, WorkloadRef[]>();
-  for (const w of workloads) {
-    if (w.hidden) continue;
-    if (!map.has(w.namespace)) map.set(w.namespace, []);
-    map.get(w.namespace)!.push(w);
-  }
-  return Array.from(map.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([namespace, items]) => ({
-      namespace,
-      items: [...items].sort((a, b) =>
-        `${a.kind}/${a.name}`.localeCompare(`${b.kind}/${b.name}`),
-      ),
-    }));
 }
 
 function refTone(w: WorkloadRef): "mutated" | "injected" | "default" {
