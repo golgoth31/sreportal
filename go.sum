@@ -145,6 +145,8 @@ github.com/kubecloudscaler/kubecloudscaler v1.13.1 h1:BZuPk+7/wxeZ1SZMhGNOBuv8Mp
 github.com/kubecloudscaler/kubecloudscaler v1.13.1/go.mod h1:gQK+c/JxS3Xz+EteemhsefknW+dyJTk2Wa87JlCzjFs=
 github.com/kubecloudscaler/kubecloudscaler v1.13.2 h1:+FBc2F8O8036X2ubVzOwXlaatY2unyZcOrAAfA94GXk=
 github.com/kubecloudscaler/kubecloudscaler v1.13.2/go.mod h1:gQK+c/JxS3Xz+EteemhsefknW+dyJTk2Wa87JlCzjFs=
+github.com/kubecloudscaler/kubecloudscaler v1.13.3 h1:Um4pmBImmP51hB3lcWY9GWinDi0x4BEdhUPJDrEgS8I=
+github.com/kubecloudscaler/kubecloudscaler v1.13.3/go.mod h1:gQK+c/JxS3Xz+EteemhsefknW+dyJTk2Wa87JlCzjFs=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/labstack/echo/v5 v5.5.0 h1:3mlGw+kJEznZopzztRx+7nAQ/yuv/4IUxCgHyafDEjU=
