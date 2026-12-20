@@ -6,7 +6,7 @@ managed:
       value: github.com/golgoth31/sreportal/internal/grpc/gen
 plugins:
   # Go protobuf
-  - remote: buf.build/protocolbuffers/go
+  - remote: buf.build/protocolbuffers/go:v1.36.12
     out: ../internal/grpc/gen
     opt:
       - paths=source_relative
@@ -16,17 +16,17 @@ plugins:
     opt:
       - paths=source_relative
   # TypeScript/ES for web
-  - remote: buf.build/bufbuild/es
+  - remote: buf.build/bufbuild/es:v2.17.0
     out: ../web/src/gen
     opt:
       - target=ts
   # Connect-ES for web
-  - remote: buf.build/connectrpc/es
+  - remote: buf.build/connectrpc/es:v1.6.1
     out: ../web/src/gen
     opt:
       - target=ts
   # OpenAPI v2 (Swagger) documentation
-  - remote: buf.build/grpc-ecosystem/openapiv2
+  - remote: buf.build/grpc-ecosystem/openapiv2:v2.34.0
     out: ../internal/openapi/swagger
     opt:
       - allow_merge=true
