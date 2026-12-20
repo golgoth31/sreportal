@@ -4,6 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	// Embed IANA zone data so time.LoadLocation can resolve IANA names when host
+	// zoneinfo is unavailable. Host sources retain precedence. Programs importing
+	// scaler intentionally inherit this fallback for static images.
+	_ "time/tzdata"
 )
 
 const (
