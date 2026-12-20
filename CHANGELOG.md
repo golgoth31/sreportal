@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.40.0](https://github.com/golgoth31/sreportal/compare/v1.39.1...v1.40.0) (2026-12-20)
+
+
+### Features
+
+* **web:** make scaler cards scannable at a glance ([#405](https://github.com/golgoth31/sreportal/issues/405)) ([b5be61a](https://github.com/golgoth31/sreportal/commit/b5be61a97ee861e69d4382e0892c5ae82861ef60))
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/kubecloudscaler/kubecloudscaler to v1.13.2 ([#409](https://github.com/golgoth31/sreportal/issues/409)) ([46a79de](https://github.com/golgoth31/sreportal/commit/46a79def7aa8377e57bc5b763633b81245ecf9f2))
+
 ## [1.39.1](https://github.com/golgoth31/sreportal/compare/v1.39.0...v1.39.1) (2026-12-20)
 
 
