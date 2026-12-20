@@ -54,7 +54,7 @@ encoding: "utf-8"
 # abort activation. a per-project timeout (activation_command_timeout, default 180s) is the safety
 # backstop for non-terminating commands; on expiry the process is killed and activation continues.
 # example: activation_command: "npx nx run-many -t build"
-activation_command:
+activation_command: "test -x web/node_modules/.bin/tsc || npm ci --prefix web"
 
 # maximum time in seconds to wait for activation_command to complete before killing it (default 180s).
 # must be a positive number.
@@ -63,7 +63,7 @@ activation_command_timeout: 180.0
 # line ending convention to use when writing source files.
 # Possible values: unset (use global setting), "lf", "crlf", or "native" (platform default)
 # This does not affect Serena's own files (e.g. memories and configuration files), which always use native line endings.
-line_ending:
+line_ending: lf
 
 # The language backend to use for this project.
 # If not set, the global setting from serena_config.yml is used.
@@ -84,7 +84,15 @@ ignore_all_files_in_gitignore: true
 # Maps the language key to the options.
 # The settings are considered only if the project is trusted (see global configuration to define trusted projects).
 # See https://oraios.github.io/serena/02-usage/050_configuration.html#language-server-specific-settings
-ls_specific_settings: {}
+ls_specific_settings:
+  go:
+    gopls_settings:
+      directoryFilters:
+      - "-docs"
+      - "-bin"
+      - "-helm"
+      - "-web/node_modules"
+      - "-web/dist"
 
 # list of workspace folder paths (LSP backend only).
 # These folders will be used to build up Serena's symbol index.
@@ -107,7 +115,8 @@ ls_workspace_folders:
 #   additional_workspace_folders:
 #     - ../sibling-package
 #     - ../shared-lib
-ls_additional_workspace_folders: []
+ls_additional_workspace_folders:
+- web
 
 # list of additional paths to ignore in this project.
 # Same syntax as gitignore, so you can use * and **.
@@ -119,7 +128,14 @@ ls_additional_workspace_folders: []
 #     - "**/bin/**"
 #     - "**/obj/**"
 # Note: global ignored_paths from serena_config.yml are also applied additively.
-ignored_paths: []
+ignored_paths:
+- "bin/**"
+- "internal/grpc/gen/**"
+- "web/src/gen/**"
+- "**/zz_generated*.go"
+- "config/crd/bases/**"
+- "config/rbac/role.yaml"
+- "config/webhook/manifests.yaml"
 
 # whether the project is in read-only mode
 # If set to true, all editing tools will be disabled and attempts to use them will result in an error
