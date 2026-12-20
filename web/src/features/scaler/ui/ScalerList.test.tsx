@@ -247,7 +247,7 @@ describe("ScalerList", () => {
       />,
     );
 
-    expect(screen.getByText(/back .*07:00/)).toBeInTheDocument();
+    expect(screen.getByText("back 07:00")).toBeInTheDocument();
     expect(
       screen.getByText(
         "K8s · deployments · staging · every day 19:00–07:00 · Europe/Paris",
@@ -288,5 +288,123 @@ describe("ScalerList", () => {
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.queryAllByText("None.")).toHaveLength(0);
     expect(screen.getByText(/night · down · Europe\/Paris/)).toBeInTheDocument();
+  });
+
+  it("shows the dry-run and stale badges", () => {
+    render(
+      <ScalerList
+        scalers={[nightlyDownscale]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.getByText("Dry run")).toBeInTheDocument();
+    expect(screen.getByText("Stale")).toBeInTheDocument();
+  });
+
+  it("flags an unparseable next change", () => {
+    render(
+      <ScalerList
+        scalers={[{ ...nightlyDownscale, nextTransition: "garbage" }]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.getByText("next change: invalid time")).toBeInTheDocument();
+  });
+
+  describe("Flow card", () => {
+    const flow: Scaler = {
+      ...nightlyDownscale,
+      kind: "Flow",
+      name: "weekend-flow",
+      resourceTypes: [],
+      namespaces: [],
+      success: [{ kind: "deployments", namespace: "a", name: "web", detail: "" }],
+      failed: [],
+      steps: [
+        {
+          name: "db",
+          kind: "K8s",
+          periodType: "down",
+          periodName: "night",
+          ready: "True",
+          successCount: 2,
+          failedCount: 0,
+          failed: [],
+        },
+        {
+          name: "vms",
+          kind: "Gcp",
+          periodType: "down",
+          periodName: "night",
+          ready: "False",
+          successCount: 0,
+          failedCount: 1,
+          failed: [
+            { kind: "instances", namespace: "", name: "vm-1", detail: "quota" },
+          ],
+        },
+      ],
+    };
+
+    function renderFlow(scaler: Scaler = flow) {
+      return render(
+        <ScalerList
+          scalers={[scaler]}
+          isLoading={false}
+          hasFilters={false}
+          onClearFilters={() => {}}
+        />,
+      );
+    }
+
+    it("shows failing steps and the step context on the closed card", () => {
+      renderFlow();
+      expect(screen.getByText("1 step failing")).toBeInTheDocument();
+      expect(
+        screen.getByText("Flow · 2 steps · every day 19:00–07:00 · Europe/Paris"),
+      ).toBeInTheDocument();
+    });
+
+    it("shows steps instead of the Success and Failed rows when open", () => {
+      renderFlow();
+      fireEvent.click(screen.getByRole("button", { name: /weekend-flow/ }));
+      expect(screen.getByText("Steps")).toBeInTheDocument();
+      expect(screen.queryByText("web")).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Success" })).not.toBeInTheDocument();
+    });
+
+    it("selects a step, shows its failed rows, and toggles it off", () => {
+      renderFlow();
+      fireEvent.click(screen.getByRole("button", { name: /weekend-flow/ }));
+      const vms = screen.getByRole("button", { name: /^vms/ });
+      fireEvent.click(vms);
+      expect(vms).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText(/vm-1/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^db/ }));
+      expect(screen.queryByText(/vm-1/)).not.toBeInTheDocument();
+      expect(screen.getByText("2 ok · 0 failed")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^db/ }));
+      expect(screen.queryByText("2 ok · 0 failed")).not.toBeInTheDocument();
+    });
+
+    it("keeps working when the selected step disappears after a poll", () => {
+      const { rerender } = renderFlow();
+      fireEvent.click(screen.getByRole("button", { name: /weekend-flow/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^vms/ }));
+      rerender(
+        <ScalerList
+          scalers={[{ ...flow, steps: flow.steps.slice(0, 1) }]}
+          isLoading={false}
+          hasFilters={false}
+          onClearFilters={() => {}}
+        />,
+      );
+      expect(screen.queryByText(/vm-1/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^db/ })).toBeInTheDocument();
+    });
   });
 });

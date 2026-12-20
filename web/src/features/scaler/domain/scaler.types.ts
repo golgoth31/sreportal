@@ -80,11 +80,20 @@ export interface ScalerFilters {
   readonly failingOnly: boolean;
 }
 
-/** `down` / `up` (case-insensitive) from the current period type; anything else → IDLE. */
+/** Period type the scheduler acts on; the API keeps any other value raw. */
+export type ScalerPeriodType = "up" | "down";
+
+/** `up` / `down`, trimmed and case-insensitive; anything else → "". */
+export function normalizePeriodType(type: string): ScalerPeriodType | "" {
+  const normalized = type.trim().toLowerCase();
+  return normalized === "up" || normalized === "down" ? normalized : "";
+}
+
+/** DOWN / UP from the current period type; anything else → IDLE. */
 export function scalerStateLabel(periodType: string): ScalerStateLabel {
-  const normalized = periodType.trim().toLowerCase();
-  if (normalized === "down") return "DOWN";
-  if (normalized === "up") return "UP";
+  const type = normalizePeriodType(periodType);
+  if (type === "down") return "DOWN";
+  if (type === "up") return "UP";
   return "IDLE";
 }
 
@@ -101,6 +110,7 @@ export function formatResourceRef(resource: ScalerResource): string {
   return resource.name;
 }
 
+/** An empty name or `noaction` means no period is active. */
 function isIdlePeriodName(periodName: string): boolean {
   const name = periodName.trim().toLowerCase();
   return name === "" || name === "noaction";
@@ -109,6 +119,38 @@ function isIdlePeriodName(periodName: string): boolean {
 /** An empty IANA zone means UTC. */
 function zoneOrUtc(timeZone: string): string {
   return timeZone.trim() || "UTC";
+}
+
+const zoneValidity = new Map<string, boolean>();
+
+/**
+ * True when Intl accepts the IANA zone (an empty zone is UTC). An invalid
+ * zone is reported once on the console; callers must not hide it.
+ */
+export function isValidTimeZone(timeZone: string): boolean {
+  const zone = zoneOrUtc(timeZone);
+  const cached = zoneValidity.get(zone);
+  if (cached !== undefined) return cached;
+  let valid = true;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+  } catch {
+    valid = false;
+    console.warn(`scaler: invalid timezone "${zone}", times are shown in UTC`);
+  }
+  zoneValidity.set(zone, valid);
+  return valid;
+}
+
+/** Zone to format with: the given zone, or UTC when it is empty or invalid. */
+function formatZone(timeZone: string): string {
+  return isValidTimeZone(timeZone) ? zoneOrUtc(timeZone) : "UTC";
+}
+
+/** Zone as shown to the user: an invalid zone is flagged, not hidden. */
+export function zoneLabel(timeZone: string): string {
+  const zone = zoneOrUtc(timeZone);
+  return isValidTimeZone(zone) ? zone : `UTC (invalid zone ${zone})`;
 }
 
 function stepsLabel(count: number): string {
@@ -120,18 +162,21 @@ export function isFlowScaler(scaler: Scaler): boolean {
   return scaler.kind === "Flow" || scaler.steps.length > 0;
 }
 
-/** The period named by `periodName`, unless the scaler is idle. */
+/** The period named by `periodName`; undefined when no period is active. */
 function currentPeriod(scaler: Scaler): ScalerPeriod | undefined {
   if (isIdlePeriodName(scaler.periodName)) return undefined;
   return scaler.periods.find((period) => period.name === scaler.periodName);
 }
 
+function parseInstant(iso: string): Date | undefined {
+  if (!iso) return undefined;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/** Calendar date as YYYY-MM-DD in the zone (UTC when invalid). */
 function localDateKey(date: Date, timeZone: string): string {
-  try {
-    return date.toLocaleDateString("en-CA", { timeZone });
-  } catch {
-    return date.toLocaleDateString("en-CA", { timeZone: "UTC" });
-  }
+  return date.toLocaleDateString("en-CA", { timeZone: formatZone(timeZone) });
 }
 
 /**
@@ -139,8 +184,8 @@ function localDateKey(date: Date, timeZone: string): string {
  * 1. the current (non-idle) period's timezone;
  * 2. the server's `nextTransitionTimezone` (zone of the period owning the next change);
  * 3. UTC.
- * An empty zone always means UTC. Invalid IANA names are handled by the
- * formatters, which fall back to UTC.
+ * An empty zone always means UTC. The formatters show an invalid IANA name
+ * in UTC and flag it.
  */
 export function scalerClockTimeZone(scaler: Scaler): string {
   const current = currentPeriod(scaler);
@@ -153,77 +198,102 @@ export function formatNextChange(
   timeZone = "UTC",
   now = new Date(),
 ): string {
-  const clock = formatClock(iso, timeZone);
-  if (!clock) return "";
-  const date = new Date(iso);
-  const zone = zoneOrUtc(timeZone);
-  const labels = (tz: string) => ({
-    weekday: date.toLocaleDateString("en-GB", { weekday: "short", timeZone: tz }),
-    dayMonth: date.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      timeZone: tz,
-    }),
+  const date = parseInstant(iso);
+  if (!date) return "";
+  const zone = formatZone(timeZone);
+  const clock = formatClock(iso, zone);
+  const weekday = date.toLocaleDateString("en-GB", {
+    weekday: "short",
+    timeZone: zone,
   });
-  let parts: { weekday: string; dayMonth: string };
-  try {
-    parts = labels(zone);
-  } catch {
-    parts = labels("UTC");
-  }
-  const { weekday, dayMonth } = parts;
-  if (isSameClockDay(iso, zone, now)) {
-    return `${weekday} ${clock}`;
-  }
+  if (isSameClockDay(iso, zone, now)) return `${weekday} ${clock}`;
+  const dayMonth = date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: zone,
+  });
   return `${weekday} ${dayMonth} ${clock}`;
 }
 
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+/** Server rule: a day is read on its first 3 lowercase letters. */
+function dayKey(day: string): string {
+  return day.trim().toLowerCase().slice(0, 3);
+}
+
+/** "all" (any case) matches every day. */
+function isEveryDay(days: readonly string[]): boolean {
+  return days.some((day) => dayKey(day) === "all");
+}
+
+/** Weekday index (0 = Sunday) of the instant in the zone. */
+function weekdayIndex(date: Date, timeZone: string): number {
+  const name = date
+    .toLocaleDateString("en-US", { weekday: "short", timeZone })
+    .toLowerCase();
+  return WEEKDAYS.indexOf(name.slice(0, 3) as (typeof WEEKDAYS)[number]);
+}
+
+/** As on the server, an empty day list matches no day. */
+function runsOnWeekday(period: ScalerPeriod, index: number): boolean {
+  if (isEveryDay(period.days)) return true;
+  return period.days.some((day) => dayKey(day) === WEEKDAYS[index]);
+}
+
+/** A fixed start is "YYYY-MM-DD HH:MM:SS"; keep "YYYY-MM-DD HH:MM". */
+function fixedMinute(value: string): string {
+  return value.trim().replace("T", " ").slice(0, 16);
+}
+
+/** The server reads a recurring end of 00:00 as 23:59:59, shown 23:59. */
+function recurringEndClock(end: string): string {
+  return end === "00:00" ? "23:59" : end;
+}
+
 /**
- * Clock at which the period becomes active. A reversed recurring period is
- * active outside its window, so it is entered at its end clock. A fixed
- * window ignores Reverse.
+ * True when the period becomes active at the instant, following the server
+ * schedule (internal/domain/scaler/schedule.go):
+ * - a fixed window starts at its date and clock and ignores Reverse;
+ * - a recurring window starts at its start clock on its days, unless empty;
+ * - a reversed recurring period is active 00:00–start and end–24:00 on its
+ *   days, so it is entered at its end clock, or at 00:00 when the day before
+ *   is not one of its days.
+ * Clocks are compared in the period zone; an invalid zone never matches.
  */
-function periodEntryClock(period: ScalerPeriod): string {
-  return period.recurring && period.reverse ? period.end : period.start;
-}
-
-function weekdayKey(iso: string, timeZone: string): string {
-  const date = new Date(iso);
-  const format = (tz: string) =>
-    date.toLocaleDateString("en-US", { weekday: "short", timeZone: tz });
-  try {
-    return format(timeZone).slice(0, 3).toLowerCase();
-  } catch {
-    return format("UTC").slice(0, 3).toLowerCase();
+function periodEntersAt(period: ScalerPeriod, iso: string): boolean {
+  const date = parseInstant(iso);
+  if (!date || !isValidTimeZone(period.timezone)) return false;
+  const zone = zoneOrUtc(period.timezone);
+  const clock = formatClock(iso, zone);
+  if (!period.recurring) {
+    return (
+      period.start !== "" &&
+      `${localDateKey(date, zone)} ${clock}` === fixedMinute(period.start)
+    );
   }
-}
-
-/** Days match on their first 3 lowercase letters, as on the server. */
-function periodRunsOn(period: ScalerPeriod, iso: string): boolean {
-  if (!period.recurring) return true;
-  if (period.days.length === 0) return true;
-  const day = weekdayKey(iso, zoneOrUtc(period.timezone));
-  return period.days.some((d) => {
-    const key = d.trim().slice(0, 3).toLowerCase();
-    return key === "all" || key === day;
-  });
-}
-
-function periodEntryMatches(period: ScalerPeriod, iso: string): boolean {
-  const clock = periodEntryClock(period);
-  if (!iso || !clock) return false;
-  if (formatClock(iso, zoneOrUtc(period.timezone)) !== clock) return false;
-  return periodRunsOn(period, iso);
+  const day = weekdayIndex(date, zone);
+  if (!runsOnWeekday(period, day)) return false;
+  const end = recurringEndClock(period.end);
+  if (!period.reverse)
+    return (
+      period.start !== "" && period.start !== end && clock === period.start
+    );
+  if (period.start !== end && clock === end) return true;
+  return (
+    clock === "00:00" &&
+    period.start !== "00:00" &&
+    !runsOnWeekday(period, (day + 6) % 7)
+  );
 }
 
 /**
  * Period entered at the next transition. Undefined when no period, or more
- * than one, starts at that instant: the verb would be a guess.
+ * than one, enters at that instant: the verb would be a guess.
  */
 function upcomingPeriod(scaler: Scaler): ScalerPeriod | undefined {
-  if (!scaler.nextTransition) return undefined;
   const matches = scaler.periods.filter((period) =>
-    periodEntryMatches(period, scaler.nextTransition),
+    periodEntersAt(period, scaler.nextTransition),
   );
   return matches.length === 1 ? matches[0] : undefined;
 }
@@ -236,30 +306,36 @@ function nextChangeVerb(scaler: Scaler): string {
   const state = scalerStateLabel(scaler.periodType);
   if (state === "DOWN") return "back";
   if (state === "UP") return "down";
-  const type = upcomingPeriod(scaler)?.type.trim().toLowerCase() ?? "";
-  if (type === "down") return "next down";
-  if (type === "up") return "next up";
-  return "";
+  const type = normalizePeriodType(upcomingPeriod(scaler)?.type ?? "");
+  return type ? `next ${type}` : "";
 }
 
 function isSameClockDay(iso: string, timeZone: string, now: Date): boolean {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return false;
-  const zone = zoneOrUtc(timeZone);
-  return localDateKey(date, zone) === localDateKey(now, zone);
+  const date = parseInstant(iso);
+  if (!date) return false;
+  return localDateKey(date, timeZone) === localDateKey(now, timeZone);
 }
 
-/** Next-change label for a closed card: verb, clock, weekday/date, approx. */
+/** Shown when the server sends a next change that cannot be parsed. */
+export const INVALID_NEXT_CHANGE = "next change: invalid time";
+
+/**
+ * Next-change label for a closed card: verb, clock, weekday/date, approx.
+ * Empty when nothing is scheduled. A clock shown in UTC because the zone is
+ * invalid ends with "UTC".
+ */
 export function formatScalerNextChange(
   scaler: Scaler,
   now = new Date(),
 ): string {
+  if (!scaler.nextTransition) return "";
+  if (!parseInstant(scaler.nextTransition)) return INVALID_NEXT_CHANGE;
   const zone = scalerClockTimeZone(scaler);
   const clock = formatClock(scaler.nextTransition, zone);
-  if (!clock) return "";
-  const when = isSameClockDay(scaler.nextTransition, zone, now)
+  const day = isSameClockDay(scaler.nextTransition, zone, now)
     ? clock
     : formatNextChange(scaler.nextTransition, zone, now);
+  const when = isValidTimeZone(zone) ? day : `${day} UTC`;
   const verb = nextChangeVerb(scaler);
   const label = verb ? `${verb} ${when}` : when;
   return scaler.approximate ? `approx · ${label}` : label;
@@ -267,8 +343,8 @@ export function formatScalerNextChange(
 
 /** Closed-card counts: failing/total steps for a Flow, ok/failed rows otherwise. */
 export function formatScalerCounts(scaler: Scaler): string {
-  // Server counts are authoritative (a Flow sums its steps).
   if (!isFlowScaler(scaler)) {
+    // Non-Flow: the server's row counts are used as they are.
     return `${scaler.successCount} ok · ${scaler.failedCount} failed`;
   }
   const failing = failingStepCount(scaler);
@@ -288,54 +364,49 @@ export function formatScalerContext(scaler: Scaler): string {
     scaler.namespaces.length > 0
       ? scaler.namespaces.join(", ")
       : [scaler.projectId, scaler.region].filter(Boolean).join(" · "),
-    period ? [periodDays(period), periodClockRange(period)].filter(Boolean).join(" ") : "",
-    period ? zoneOrUtc(period.timezone) : "",
+    period ? periodSchedule(period) : "",
+    period ? zoneLabel(period.timezone) : "",
   ];
   return bits.filter(Boolean).join(" · ");
 }
 
-/** Format an ISO instant as HH:mm in the given IANA timezone. */
+/** Format an ISO instant as HH:mm (00–23) in the zone; UTC when invalid. */
 export function formatClock(iso: string, timeZone = "UTC"): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const zone = zoneOrUtc(timeZone);
-  try {
-    return date.toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: zone,
-    });
-  } catch {
-    return date.toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: "UTC",
-    });
-  }
+  const date = parseInstant(iso);
+  if (!date) return "";
+  return date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: formatZone(timeZone),
+  });
 }
 
 function periodDays(period: ScalerPeriod): string {
-  return period.days.length === 0 || period.days.includes("all")
-    ? "every day"
-    : period.days.join(", ");
+  if (isEveryDay(period.days)) return "every day";
+  if (period.days.length === 0) return "no days";
+  return period.days.join(", ");
 }
 
 function periodClockRange(period: ScalerPeriod): string {
   return period.start || period.end ? `${period.start}–${period.end}` : "";
 }
 
+/** Days (recurring only) and clock range of the period. */
+function periodSchedule(period: ScalerPeriod): string {
+  return [period.recurring ? periodDays(period) : "", periodClockRange(period)]
+    .filter(Boolean)
+    .join(" ");
+}
+
 export function formatPeriodWindow(period: ScalerPeriod): string {
-  const days = periodDays(period);
   const window = periodClockRange(period);
-  const tz = period.timezone || "UTC";
-  const bits = [period.name, period.type, tz];
-  if (period.recurring) bits.push(days);
+  const bits = [period.name, period.type, zoneLabel(period.timezone)];
+  if (period.recurring) bits.push(periodDays(period));
   if (window) bits.push(window);
   if (period.once) bits.push("once");
-  if (period.reverse) bits.push("reverse");
+  // A fixed window ignores Reverse.
+  if (period.recurring && period.reverse) bits.push("reverse");
   if (period.gracePeriod) bits.push(`grace ${period.gracePeriod}`);
   return bits.filter(Boolean).join(" · ");
 }

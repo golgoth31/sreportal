@@ -20,12 +20,22 @@ import type {
 const transport = createGrpcWebTransport({ baseUrl: window.location.origin });
 const client = createClient(ScalerService, transport);
 
+/**
+ * ISO string of a protobuf Timestamp; "" when it is missing. A value out of
+ * the Date range is reported on the console and also gives "", so one bad
+ * row cannot fail the whole list.
+ */
 export function timestampToIso(
   ts: { seconds?: bigint; nanos?: number } | undefined,
 ): string {
   if (ts == null || ts.seconds == null) return "";
   const ms = Number(ts.seconds) * 1000 + (ts.nanos ?? 0) / 1e6;
-  return new Date(ms).toISOString();
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) {
+    console.warn(`scaler: timestamp out of range (seconds=${ts.seconds})`);
+    return "";
+  }
+  return date.toISOString();
 }
 
 function toDomainResource(r: ProtoResource): ScalerResource {

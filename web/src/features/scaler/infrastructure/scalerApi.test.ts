@@ -38,6 +38,13 @@ describe("timestampToIso", () => {
       "2027-01-15T08:00:00.000Z",
     );
   });
+
+  it("returns empty and warns for a timestamp out of the Date range", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(timestampToIso({ seconds: 10n ** 15n })).toBe("");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
 });
 
 describe("toDomainScaler", () => {

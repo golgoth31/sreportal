@@ -45,6 +45,7 @@ export function ScalersPage() {
     syncError,
     lastSynced,
     hasData,
+    dataUpdatedAt,
   } = useScalers(portalName);
 
   const activeFilters = useMemo((): ActiveFilter[] => {
@@ -150,7 +151,16 @@ export function ScalersPage() {
       </FilterBar>
 
       {/* A failed poll keeps the cached list visible below the alert. */}
-      {error && <ErrorAlert title="Failed to load scalers" error={error} />}
+      {error && (
+        <ErrorAlert
+          title={
+            hasData
+              ? `Refresh failed: showing scalers from ${formatTime(dataUpdatedAt)}`
+              : "Failed to load scalers"
+          }
+          error={error}
+        />
+      )}
 
       {syncError && (
         <div
@@ -163,11 +173,9 @@ export function ScalersPage() {
             <p className="text-xs mt-0.5 opacity-80 font-mono break-words">
               {syncError}
             </p>
-            {lastSynced && (
-              <p className="text-xs mt-0.5 opacity-80">
-                Last synced {new Date(lastSynced).toLocaleString()}
-              </p>
-            )}
+            <p className="text-xs mt-0.5 opacity-80">
+              {lastSyncedLabel(lastSynced)}
+            </p>
           </div>
         </div>
       )}
@@ -183,4 +191,14 @@ export function ScalersPage() {
       )}
     </div>
   );
+}
+
+function formatTime(epochMs: number): string {
+  return epochMs > 0 ? new Date(epochMs).toLocaleString() : "an earlier fetch";
+}
+
+function lastSyncedLabel(iso: string): string {
+  const date = iso ? new Date(iso) : undefined;
+  if (!date || Number.isNaN(date.getTime())) return "Last sync time unavailable";
+  return `Last synced ${date.toLocaleString()}`;
 }
