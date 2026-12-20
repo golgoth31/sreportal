@@ -48,3 +48,6 @@ web/src/features/emoji/ui/shortcode-map.json
 
 # Superpowers local plans (historical plans stay tracked)
 docs/superpowers/plans/
+docs/superpowers/previews/
+.superpowers/
+plans/

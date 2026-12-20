@@ -75,6 +75,8 @@ export function useScalers(portal: string) {
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     error: query.error,
+    /** Epoch ms of the last successful fetch; 0 before the first one. */
+    dataUpdatedAt: query.dataUpdatedAt,
     search,
     kindFilter,
     stateFilter,

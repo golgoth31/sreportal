@@ -2491,7 +2491,7 @@
           "items": {
             "type": "string"
           },
-          "description": "days holds \"mon\"..\"sun\" or \"all\"; empty means every day."
+          "description": "days holds day names, read on their first 3 letters (\"mon\", \"Monday\"),\nor \"all\". An empty list matches no day."
         },
         "start": {
           "type": "string"

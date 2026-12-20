@@ -17,14 +17,16 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  failingStepCount,
-  formatNextChange,
   formatPeriodWindow,
   formatResourceRef,
-  scalerClockTimeZone,
+  formatScalerContext,
+  formatScalerCounts,
+  formatScalerNextChange,
+  isFlowScaler,
   scalerStateLabel,
   stepHasFailures,
   type Scaler,
+  type ScalerStateLabel,
   type ScalerResource,
   type ScalerStep,
 } from "../domain/scaler.types";
@@ -85,18 +87,20 @@ export function ScalerList({
   );
 }
 
+const STATE_BADGE_CLASS: Record<ScalerStateLabel, string> = {
+  DOWN: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  UP: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  IDLE: "text-muted-foreground",
+};
+
 function ScalerCard({ scaler }: { scaler: Scaler }) {
   const [open, setOpen] = useState(false);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const state = scalerStateLabel(scaler.periodType);
-  const next = formatNextChange(
-    scaler.nextTransition,
-    scalerClockTimeZone(scaler),
-  );
-  // Server counts are authoritative (a Flow sums its steps).
-  const { successCount, failedCount } = scaler;
-  const failingSteps = failingStepCount(scaler);
-  const isFlow = scaler.kind === "Flow" || scaler.steps.length > 0;
+  const next = formatScalerNextChange(scaler);
+  const context = formatScalerContext(scaler);
+  const counts = formatScalerCounts(scaler);
+  const isFlow = isFlowScaler(scaler);
   const selected = scaler.steps.find((step) => step.name === selectedStep);
 
   return (
@@ -105,7 +109,7 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            className="w-full flex items-start justify-between gap-3 px-4 py-3 text-left"
+            className="w-full grid grid-cols-[1fr_auto] gap-3 px-4 py-3 text-left"
             aria-expanded={open}
           >
             <div className="min-w-0 space-y-1.5">
@@ -113,7 +117,9 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                 <span className="font-mono text-sm font-semibold tracking-tight">
                   {scaler.name}
                 </span>
-                <Badge variant="outline">{state}</Badge>
+                <Badge variant="outline" className={STATE_BADGE_CLASS[state]}>
+                  {state}
+                </Badge>
                 {scaler.dryRun && <Badge variant="secondary">Dry run</Badge>}
                 {scaler.stale && <Badge variant="secondary">Stale</Badge>}
                 <ReadyBadge
@@ -122,9 +128,12 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                   message={scaler.readyMessage}
                 />
                 <span className="text-muted-foreground text-xs font-mono">
-                  {scaler.kind}
+                  {counts}
                 </span>
               </div>
+              {context && (
+                <p className="text-muted-foreground text-xs font-mono">{context}</p>
+              )}
               {scaler.scheduleError && (
                 <p
                   role="alert"
@@ -136,25 +145,6 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                   </span>
                 </p>
               )}
-              <p className="text-muted-foreground text-xs font-mono">
-                {isFlow
-                  ? failingSteps > 0
-                    ? `${failingSteps} step${failingSteps === 1 ? "" : "s"} failing`
-                    : `${scaler.steps.length} step${scaler.steps.length === 1 ? "" : "s"}`
-                  : `${successCount} ok · ${failedCount} failed`}
-                {next ? (
-                  <>
-                    {" · "}
-                    {scaler.approximate ? (
-                      <>
-                        <span>approx</span>
-                        {" · "}
-                      </>
-                    ) : null}
-                    <span>{next}</span>
-                  </>
-                ) : null}
-              </p>
               {scaler.failed.length > 0 && (
                 <ul className="space-y-0.5">
                   {scaler.failed.map((row) => (
@@ -168,17 +158,24 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                 </ul>
               )}
             </div>
-            <ChevronDownIcon
-              className={cn(
-                "size-4 text-muted-foreground shrink-0 mt-1 transition-transform duration-200",
-                open && "rotate-180",
+            <div className="flex items-start gap-2 shrink-0">
+              {next && (
+                <span className="text-xs font-mono whitespace-nowrap pt-0.5">
+                  {next}
+                </span>
               )}
-              aria-hidden="true"
-            />
+              <ChevronDownIcon
+                className={cn(
+                  "size-4 text-muted-foreground shrink-0 mt-1 transition-transform duration-200",
+                  open && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </div>
           </button>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <div className="border-t border-border px-4 py-3 space-y-4">
+          <div className="border-t border-border px-4 py-3 space-y-3">
             <PeriodList scaler={scaler} />
             <ResourceSelector scaler={scaler} />
             {!isFlow && (
@@ -251,11 +248,7 @@ function ReadyBadge({
 }
 
 function PeriodList({ scaler }: { scaler: Scaler }) {
-  if (scaler.periods.length === 0) {
-    return (
-      <p className="text-muted-foreground text-xs">No schedule windows.</p>
-    );
-  }
+  if (scaler.periods.length === 0) return null;
   return (
     <section className="space-y-1">
       <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -303,31 +296,28 @@ function ResourceRows({
   rows: readonly ScalerResource[];
   tone?: "failed";
 }) {
+  if (rows.length === 0) return null;
   return (
     <section className="space-y-1">
       <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
         {title}
       </h3>
-      {rows.length === 0 ? (
-        <p className="text-muted-foreground text-xs">None.</p>
-      ) : (
-        <ul className="space-y-1">
-          {rows.map((row) => (
-            <li
-              key={`${title}/${row.kind}/${row.namespace}/${row.name}`}
-              className={cn(
-                "text-xs font-mono",
-                tone === "failed" && "text-destructive",
-              )}
-            >
-              {row.kind}
-              {row.namespace ? ` · ${row.namespace}` : ""}
-              {` · ${row.name}`}
-              {row.detail ? ` · ${row.detail}` : ""}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="space-y-1">
+        {rows.map((row) => (
+          <li
+            key={`${title}/${row.kind}/${row.namespace}/${row.name}`}
+            className={cn(
+              "text-xs font-mono",
+              tone === "failed" && "text-destructive",
+            )}
+          >
+            {row.kind}
+            {row.namespace ? ` · ${row.namespace}` : ""}
+            {` · ${row.name}`}
+            {row.detail ? ` · ${row.detail}` : ""}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

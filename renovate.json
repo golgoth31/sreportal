@@ -45,6 +45,20 @@
       "allowedVersions": "<=0.0.0-20260721132016-d427ff9ee9ad"
     },
     {
+      "description": "Hugo enregistre les modules de thème en // indirect dans docs/go.mod",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["docs/go.mod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
+      "description": "Une PR pour les modules Hugo de docs/go.mod (hors majeures)",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["docs/go.mod"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "docs-deps"
+    },
+    {
       "description": "Une PR pour toutes les dépendances web mineures/patch (npm)",
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin"],

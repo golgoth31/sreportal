@@ -471,7 +471,8 @@ type ScalerPeriod struct {
 	// recurring selects HH:MM start/end on days; otherwise start and end are
 	// fixed "YYYY-MM-DD HH:MM:SS" instants.
 	Recurring bool `protobuf:"varint,4,opt,name=recurring,proto3" json:"recurring,omitempty"`
-	// days holds "mon".."sun" or "all"; empty means every day.
+	// days holds day names, read on their first 3 letters ("mon", "Monday"),
+	// or "all". An empty list matches no day.
 	Days          []string `protobuf:"bytes,5,rep,name=days,proto3" json:"days,omitempty"`
 	Start         string   `protobuf:"bytes,6,opt,name=start,proto3" json:"start,omitempty"`
 	End           string   `protobuf:"bytes,7,opt,name=end,proto3" json:"end,omitempty"`
