@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	// Embed the IANA timezone database as a fallback so LoadLocation works without host
+	// zoneinfo (static image). Imported here because this package owns all timezone parsing.
+	_ "time/tzdata"
 )
 
 const (
