@@ -5,8 +5,9 @@ import (
 	"strings"
 	"time"
 
-	// Embed the IANA timezone database as a fallback so LoadLocation works without host
-	// zoneinfo (static image). Imported here because this package owns all timezone parsing.
+	// Embed IANA zone data so time.LoadLocation can resolve IANA names when host
+	// zoneinfo is unavailable. Host sources retain precedence. Programs importing
+	// scaler intentionally inherit this fallback for static images.
 	_ "time/tzdata"
 )
 
