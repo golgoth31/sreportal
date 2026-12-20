@@ -11,7 +11,7 @@ vi.mock("@/features/scaler/hooks/useScalers", () => ({
 
 import { ScalersPage } from "./ScalersPage";
 
-const card = { name: "nightly", kind: "K8s", periodType: "down", periods: [], steps: [], success: [], failed: [], resourceTypes: [], namespaces: [], excludeNamespaces: [], ready: "True", scheduleError: "", nextTransition: "", nextTransitionTimezone: "", successCount: 0, failedCount: 0 } as unknown as Scaler;
+const card = { name: "nightly", kind: "K8s", periodType: "down", periodName: "night", periods: [], steps: [], success: [], failed: [], resourceTypes: [], namespaces: [], excludeNamespaces: [], ready: "True", scheduleError: "", nextTransition: "", nextTransitionTimezone: "", successCount: 0, failedCount: 0, dryRun: false, stale: false, approximate: false } as unknown as Scaler;
 
 function state(over: Record<string, unknown> = {}) {
   return {
@@ -92,5 +92,15 @@ describe("ScalersPage", () => {
     });
     expect(screen.getByText("poll failed")).toBeInTheDocument();
     expect(screen.getByText("nightly")).toBeInTheDocument();
+  });
+
+  it("puts failing only on the same filter row as search", () => {
+    renderPage({});
+    const search = screen.getByLabelText("Search scalers");
+    const failing = screen.getByRole("button", { name: "failing only" });
+    expect(
+      search.compareDocumentPosition(failing) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(failing.closest("div")?.contains(search)).toBe(true);
   });
 });

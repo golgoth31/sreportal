@@ -4,6 +4,8 @@ import {
   filterScalers,
   formatClock,
   formatNextChange,
+  formatScalerContext,
+  formatScalerNextChange,
   scalerClockTimeZone,
   type Scaler,
   type ScalerPeriod,
@@ -169,5 +171,118 @@ describe("formatNextChange", () => {
         new Date("2026-12-16T00:00:00Z"),
       ),
     ).toBe("Wed 07:00");
+  });
+});
+
+describe("formatScalerNextChange", () => {
+  it("labels a DOWN next change as back with today's clock", () => {
+    const view = scaler("night", [period("night", "Europe/Paris")]);
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "back 07:00",
+    );
+  });
+
+  it("labels an UP next change as down", () => {
+    const view: Scaler = {
+      ...scaler("day", [
+        {
+          ...period("day", "Europe/Paris"),
+          type: "up",
+          start: "08:00",
+          end: "19:00",
+        },
+      ]),
+      periodType: "up",
+      periodName: "day",
+      nextTransition: "2026-12-17T19:00:00+01:00",
+    };
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "down 19:00",
+    );
+  });
+
+  it("labels an IDLE next change as next down when the clock matches a down start", () => {
+    const view: Scaler = {
+      ...scaler("noaction", [
+        {
+          ...period("evening", "Europe/Paris"),
+          name: "evening",
+          start: "19:00",
+          end: "21:00",
+        },
+      ]),
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-17T19:00:00+01:00",
+    };
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "next down 19:00",
+    );
+  });
+
+  it("keeps the clock with no verb when the idle next start cannot be derived", () => {
+    const view: Scaler = {
+      ...scaler("noaction", [period("night", "Europe/Paris")]),
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-17T15:00:00+01:00",
+    };
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "15:00",
+    );
+  });
+
+  it("prefixes approx on the next-change label", () => {
+    const view = {
+      ...scaler("night", [period("night", "Europe/Paris")]),
+      approximate: true,
+    };
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "approx · back 07:00",
+    );
+  });
+
+  it("includes weekday and date when the next change is not today", () => {
+    const view = scaler("night", [period("night", "Europe/Paris")]);
+    expect(formatScalerNextChange(view, new Date("2026-12-16T12:00:00Z"))).toBe(
+      "back Thu 17 Dec 07:00",
+    );
+  });
+});
+
+describe("formatScalerContext", () => {
+  it("builds the closed-card context line from the active window", () => {
+    const view: Scaler = {
+      ...scaler("night", [period("night", "Europe/Paris")]),
+      resourceTypes: ["deployments"],
+      namespaces: ["staging"],
+    };
+    expect(formatScalerContext(view)).toBe(
+      "K8s · deployments · staging · every day 19:00–07:00 · Europe/Paris",
+    );
+  });
+
+  it("uses the upcoming window on the idle context line", () => {
+    const view: Scaler = {
+      ...scaler("noaction", [
+        {
+          ...period("evening", "Europe/Paris"),
+          name: "evening",
+          start: "19:00",
+          end: "21:00",
+        },
+      ]),
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-17T19:00:00+01:00",
+      resourceTypes: ["deployments"],
+      namespaces: ["kcs-demo"],
+    };
+    expect(formatScalerContext(view)).toBe(
+      "K8s · deployments · kcs-demo · every day 19:00–21:00 · Europe/Paris",
+    );
   });
 });

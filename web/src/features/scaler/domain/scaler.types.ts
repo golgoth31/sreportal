@@ -163,6 +163,93 @@ export function formatNextChange(
   return `${weekday} ${dayMonth} ${clock}`;
 }
 
+function periodZone(period: ScalerPeriod): string {
+  return period.timezone.trim() || "UTC";
+}
+
+function periodStartMatches(period: ScalerPeriod, iso: string): boolean {
+  if (!iso || !period.start) return false;
+  return formatClock(iso, periodZone(period)) === period.start;
+}
+
+function upcomingPeriod(scaler: Scaler): ScalerPeriod | undefined {
+  if (!scaler.nextTransition) return undefined;
+  return scaler.periods.find((period) =>
+    periodStartMatches(period, scaler.nextTransition),
+  );
+}
+
+function contextPeriod(scaler: Scaler): ScalerPeriod | undefined {
+  if (!isIdlePeriodName(scaler.periodName)) {
+    const current = scaler.periods.find(
+      (period) => period.name === scaler.periodName,
+    );
+    if (current) return current;
+  }
+  return upcomingPeriod(scaler) ?? scaler.periods[0];
+}
+
+function nextChangeVerb(scaler: Scaler): string {
+  const state = scalerStateLabel(scaler.periodType);
+  if (state === "DOWN") return "back";
+  if (state === "UP") return "down";
+  const type = upcomingPeriod(scaler)?.type.trim().toLowerCase() ?? "";
+  if (type === "down") return "next down";
+  if (type === "up") return "next up";
+  return "";
+}
+
+function isSameClockDay(iso: string, timeZone: string, now: Date): boolean {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return false;
+  const zone = timeZone.trim() || "UTC";
+  return localDateKey(date, zone) === localDateKey(now, zone);
+}
+
+/** Next-change label for a closed card: verb, clock, weekday/date, approx. */
+export function formatScalerNextChange(
+  scaler: Scaler,
+  now = new Date(),
+): string {
+  const zone = scalerClockTimeZone(scaler);
+  const clock = formatClock(scaler.nextTransition, zone);
+  if (!clock) return "";
+  const when = isSameClockDay(scaler.nextTransition, zone, now)
+    ? clock
+    : formatNextChange(scaler.nextTransition, zone, now);
+  const verb = nextChangeVerb(scaler);
+  const label = verb ? `${verb} ${when}` : when;
+  return scaler.approximate ? `approx · ${label}` : label;
+}
+
+/** Closed-card context: kind, targets, window, timezone. */
+export function formatScalerContext(scaler: Scaler): string {
+  const isFlow = scaler.kind === "Flow" || scaler.steps.length > 0;
+  const period = contextPeriod(scaler);
+  const window = period
+    ? [
+        period.days.length === 0 || period.days.includes("all")
+          ? "every day"
+          : period.days.join(", "),
+        period.start || period.end ? `${period.start}–${period.end}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : "";
+  const bits = [
+    scaler.kind,
+    isFlow
+      ? `${scaler.steps.length} step${scaler.steps.length === 1 ? "" : "s"}`
+      : scaler.resourceTypes.join(", "),
+    scaler.namespaces.length > 0
+      ? scaler.namespaces.join(", ")
+      : [scaler.projectId, scaler.region].filter(Boolean).join(" · "),
+    window,
+    period ? periodZone(period) : "",
+  ];
+  return bits.filter(Boolean).join(" · ");
+}
+
 /** Format an ISO instant as HH:mm in the given IANA timezone. */
 export function formatClock(iso: string, timeZone = "UTC"): string {
   if (!iso) return "";

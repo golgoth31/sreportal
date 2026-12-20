@@ -90,27 +90,6 @@ export function ScalersPage() {
         </div>
       </div>
 
-      <div className="flex gap-2 flex-wrap items-center">
-        <Badge
-          variant="outline"
-          role="button"
-          aria-pressed={failingOnly}
-          tabIndex={0}
-          className={cn(
-            "cursor-pointer transition-colors",
-            failingOnly
-              ? "border-destructive/50 bg-destructive/10 text-destructive"
-              : "border-border text-muted-foreground",
-          )}
-          onClick={() => setFailingOnly(!failingOnly)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") setFailingOnly(!failingOnly);
-          }}
-        >
-          failing only
-        </Badge>
-      </div>
-
       <FilterBar
         searchValue={search}
         searchPlaceholder="Search scalers…"
@@ -150,6 +129,24 @@ export function ScalersPage() {
             <SelectItem value="IDLE">IDLE</SelectItem>
           </SelectContent>
         </Select>
+        <Badge
+          variant="outline"
+          role="button"
+          aria-pressed={failingOnly}
+          tabIndex={0}
+          className={cn(
+            "cursor-pointer transition-colors",
+            failingOnly
+              ? "border-destructive/50 bg-destructive/10 text-destructive"
+              : "border-border text-muted-foreground",
+          )}
+          onClick={() => setFailingOnly(!failingOnly)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") setFailingOnly(!failingOnly);
+          }}
+        >
+          failing only
+        </Badge>
       </FilterBar>
 
       {/* A failed poll keeps the cached list visible below the alert. */}

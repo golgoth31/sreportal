@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Scaler } from "../domain/scaler.types";
@@ -83,7 +83,7 @@ describe("ScalerList", () => {
     expect(screen.getByText("DOWN")).toBeInTheDocument();
     expect(screen.getByText("Dry run")).toBeInTheDocument();
     expect(screen.getByText("Stale")).toBeInTheDocument();
-    expect(screen.getByText(/07:00/)).toBeInTheDocument();
+    expect(screen.getByText(/back 07:00/)).toBeInTheDocument();
     expect(screen.getByText("staging/api")).toBeInTheDocument();
   });
 
@@ -124,7 +124,7 @@ describe("ScalerList", () => {
     );
 
     expect(screen.getByText("IDLE")).toBeInTheDocument();
-    expect(screen.getByText(/19:00/)).toBeInTheDocument();
+    expect(screen.getByText(/next down 19:00/)).toBeInTheDocument();
     expect(screen.queryByText(/18:00/)).not.toBeInTheDocument();
   });
 
@@ -139,7 +139,7 @@ describe("ScalerList", () => {
     );
 
     expect(screen.getByText(/approx/i)).toBeInTheDocument();
-    expect(screen.getByText(/07:00/)).toBeInTheDocument();
+    expect(screen.getByText(/back 07:00/)).toBeInTheDocument();
   });
 
   it("includes the weekday when the next change is not today", () => {
@@ -153,9 +153,7 @@ describe("ScalerList", () => {
       />,
     );
 
-    expect(screen.getByText(/Thu/)).toBeInTheDocument();
-    expect(screen.getByText(/07:00/)).toBeInTheDocument();
-    expect(screen.getByText(/17 Dec/)).toBeInTheDocument();
+    expect(screen.getByText(/back Thu 17 Dec 07:00/)).toBeInTheDocument();
   });
 
   it("shows a Ready=False badge with the reason", () => {
@@ -237,5 +235,58 @@ describe("ScalerList", () => {
     expect(
       screen.getByText("Scaler data unavailable: CRDs not installed"),
     ).toBeInTheDocument();
+  });
+
+  it("shows the scan-first closed card copy", () => {
+    render(
+      <ScalerList
+        scalers={[nightlyDownscale]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/back .*07:00/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "K8s · deployments · staging · every day 19:00–07:00 · Europe/Paris",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("colours the DOWN badge amber", () => {
+    render(
+      <ScalerList
+        scalers={[nightlyDownscale]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(screen.getByText("DOWN").className).toMatch(/amber/);
+  });
+
+  it("hides empty success and failed sections until they have rows", () => {
+    render(
+      <ScalerList
+        scalers={[
+          {
+            ...nightlyDownscale,
+            failed: [],
+            failedCount: 0,
+            success: [],
+            failing: false,
+            ready: "True",
+          },
+        ]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.queryAllByText("None.")).toHaveLength(0);
+    expect(screen.getByText(/night · down · Europe\/Paris/)).toBeInTheDocument();
   });
 });
