@@ -78,6 +78,15 @@ const MCP_IMAGE_TOOLS: McpTool[] = [
   },
 ];
 
+const MCP_SCALER_TOOLS: McpTool[] = [
+  {
+    name: "list_scalers",
+    description:
+      "List kubecloudscaler resources projected for a portal. Returns K8s, Gcp, and Flow cards with current period, ready status, success and failure rows, and Flow steps. Filters: portal is the portal name (defaults to main); failing_only, when true, keeps only failing scalers: failed rows, a failing Flow step, or Ready=False.",
+    filters: ["portal", "search", "kind", "failing_only"],
+  },
+];
+
 interface McpEndpointSection {
   id: string;
   title: string;
@@ -117,6 +126,12 @@ const MCP_SECTIONS: McpEndpointSection[] = [
     title: "Image Inventory",
     path: "/mcp/image",
     tools: MCP_IMAGE_TOOLS,
+  },
+  {
+    id: "scalers",
+    title: "Scalers",
+    path: "/mcp/scalers",
+    tools: MCP_SCALER_TOOLS,
   },
 ];
 

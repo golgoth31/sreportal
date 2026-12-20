@@ -2,7 +2,8 @@
  * Dev-only MSW handlers — emit realistic gRPC-Web responses so the UI
  * can be exercised without a backend. Activated via `VITE_MOCK=1`.
  */
-import { create, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { create, toBinary, type DescMessage, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 import { http, HttpResponse } from "msw/http";
 
 import {
@@ -24,6 +25,50 @@ import {
   MetricSchema,
 } from "@/gen/sreportal/v1/metrics_pb";
 import { GetVersionResponseSchema } from "@/gen/sreportal/v1/version_pb";
+import { ListScalersResponseSchema, ScalerSchema } from "@/gen/sreportal/v1/scaler_pb";
+
+const MOCK_SCALERS: MessageInitShape<typeof ScalerSchema>[] = [
+  {
+    portal: "main",
+    kind: "K8s",
+    name: "nightly-downscale",
+    uid: "uid-nightly",
+    ready: "False",
+    readyReason: "ScalingFailed",
+    readyMessage: "deployments/api: timeout while scaling",
+    periodType: "down",
+    periodName: "night",
+    inWindow: true,
+    resourceTypes: ["deployments"],
+    namespaces: ["staging"],
+    periods: [
+      {
+        name: "night",
+        type: "down",
+        timezone: "Europe/Paris",
+        recurring: true,
+        days: ["all"],
+        start: "19:00",
+        end: "07:00",
+      },
+    ],
+    failed: [{ kind: "deployments", namespace: "staging", name: "api", detail: "timeout" }],
+    successCount: 2,
+    failedCount: 1,
+    failing: true,
+    nextTransition: timestampFromDate(new Date(Date.now() + 6 * 3_600_000)),
+    nextTransitionTimezone: "Europe/Paris",
+  },
+  {
+    portal: "main",
+    kind: "Gcp",
+    name: "broken-timezone",
+    uid: "uid-broken",
+    ready: "True",
+    periodType: "noaction",
+    scheduleError: 'invalid timezone "Mars/Olympus"',
+  },
+];
 
 const GRPC_WEB_HEADERS = { "Content-Type": "application/grpc-web+proto" };
 
@@ -62,7 +107,7 @@ const PORTALS = [
     subPath: "prod-us",
     namespace: "platform",
     ready: true,
-    features: { dns: true, networkPolicy: true, statusPage: true, alerts: true, imageInventory: true, releases: true },
+    features: { dns: true, networkPolicy: true, statusPage: true, alerts: true, imageInventory: true, releases: true, cloudScaler: true },
   }),
   create(PortalSchema, {
     name: "prod-eu",
@@ -283,6 +328,16 @@ export const devHandlers = [
     frame(
       ListMetricsResponseSchema,
       create(ListMetricsResponseSchema, { families: METRIC_FAMILIES }),
+    ),
+  ),
+  http.post(re("ListScalers"), () =>
+    frame(
+      ListScalersResponseSchema,
+      create(ListScalersResponseSchema, {
+        scalers: MOCK_SCALERS,
+        syncError: "remote portal sync failed: connection refused (showing last known data)",
+        lastSynced: timestampFromDate(new Date(Date.now() - 5 * 60_000)),
+      }),
     ),
   ),
 ];

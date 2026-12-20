@@ -78,6 +78,10 @@ func (h *FetchRemoteDataHandler) Handle(ctx context.Context, rc *reconciler.Reco
 		if patchErr := h.client.Status().Patch(ctx, portal, client.MergeFrom(base)); patchErr != nil {
 			return fmt.Errorf("patch Portal status: %w", patchErr)
 		}
+		// The chain stops here, so SyncScalersHandler does not run.
+		if scalerErr := recordScalerRemoteFailure(ctx, h.client, rc, err); scalerErr != nil {
+			return scalerErr
+		}
 
 		rc.Result = ctrl.Result{RequeueAfter: DefaultRemoteSyncInterval}
 		return nil

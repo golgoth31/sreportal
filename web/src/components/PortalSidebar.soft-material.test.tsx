@@ -22,6 +22,7 @@ const portal: Portal = {
     alerts: true,
     statusPage: false,
     imageInventory: false,
+    cloudScaler: false,
   },
 };
 

@@ -12,6 +12,7 @@ export interface PortalFeatures {
   readonly alerts: boolean;
   readonly statusPage: boolean;
   readonly imageInventory: boolean;
+  readonly cloudScaler: boolean;
 }
 
 export interface Portal {

@@ -20,6 +20,7 @@ package remoteclient
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -30,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	sreportalv1alpha1 "github.com/golgoth31/sreportal/api/v1alpha1"
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	sreportalv1 "github.com/golgoth31/sreportal/internal/grpc/gen/sreportal/v1"
 	"github.com/golgoth31/sreportal/internal/grpc/gen/sreportal/v1/sreportalv1connect"
 )
@@ -193,6 +195,7 @@ func (c *Client) doFetchFQDNs(ctx context.Context, baseURL string, portalName st
 					Alerts:         matched.Features.Alerts,
 					StatusPage:     matched.Features.StatusPage,
 					ImageInventory: matched.Features.ImageInventory,
+					CloudScaler:    matched.Features.CloudScaler,
 				}
 			}
 		}
@@ -578,6 +581,233 @@ func (c *Client) doFetchImages(ctx context.Context, baseURL string, portalName s
 	}
 
 	return &ImagesFetchResult{Images: images}, nil
+}
+
+// ErrScalersUnsupported is returned (wrapped) by FetchScalers when the
+// remote portal does not serve the ScalerService, as on an sreportal release
+// older than the Scalers page.
+var ErrScalersUnsupported = errors.New("remote portal does not serve scalers")
+
+// ScalersFetchResult is a remote portal's scaler list and the state of its
+// own last refresh.
+type ScalersFetchResult struct {
+	Views []domainscaler.View
+	// SyncError is the remote's sync_error: why its list may be incomplete
+	// or stale. Empty when its last refresh succeeded.
+	SyncError string
+	// LastSynced is when the remote last refreshed its list successfully.
+	// Zero when it never did.
+	LastSynced time.Time
+}
+
+// FetchScalers fetches the scaler list of a remote portal via the
+// ScalerService Connect API. portalName selects the remote portal's bucket;
+// an empty portalName selects the remote main portal, as FetchFQDNs does.
+// The list is empty when the cloudScaler feature is disabled there.
+//
+// Errors that a retry cannot fix (connect codes Unimplemented, NotFound,
+// PermissionDenied, Unauthenticated, InvalidArgument) are returned at once.
+// Unimplemented wraps ErrScalersUnsupported.
+func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) (*ScalersFetchResult, error) {
+	var lastErr error
+
+	for attempt := 0; attempt < c.retryAttempts; attempt++ {
+		if attempt > 0 {
+			delay := c.retryDelay * time.Duration(1<<(attempt-1))
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+
+		result, err := c.doFetchScalers(ctx, baseURL, portalName)
+		if err == nil {
+			return result, nil
+		}
+		switch connect.CodeOf(err) {
+		case connect.CodeUnimplemented:
+			return nil, fmt.Errorf("%w: %w", ErrScalersUnsupported, err)
+		case connect.CodeNotFound, connect.CodePermissionDenied,
+			connect.CodeUnauthenticated, connect.CodeInvalidArgument:
+			return nil, err
+		}
+		lastErr = err
+	}
+
+	return nil, fmt.Errorf("fetch scalers failed after %d attempts: %w", c.retryAttempts, lastErr)
+}
+
+func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string) (*ScalersFetchResult, error) {
+	conn := c.newConnectClient(baseURL)
+	if portalName == "" {
+		// The scaler store has no bucket for an empty name: read the
+		// remote main portal's bucket.
+		name, err := remoteMainPortal(ctx, sreportalv1connect.NewPortalServiceClient(conn))
+		if err != nil {
+			return nil, err
+		}
+		portalName = name
+	}
+	scalerClient := sreportalv1connect.NewScalerServiceClient(conn)
+
+	resp, err := scalerClient.ListScalers(ctx, &sreportalv1.ListScalersRequest{
+		Portal: portalName,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("fetch scalers from remote portal: %w", err)
+	}
+
+	views := make([]domainscaler.View, 0, len(resp.Scalers))
+	for _, in := range resp.Scalers {
+		// A nil entry reaches the wire as an empty message: skip entries
+		// that cannot be keyed.
+		if in == nil || in.Kind == "" || in.Name == "" {
+			continue
+		}
+		views = append(views, scalerFromProto(in))
+	}
+	out := &ScalersFetchResult{Views: views, SyncError: resp.SyncError}
+	if resp.LastSynced != nil {
+		out.LastSynced = resp.LastSynced.AsTime()
+	}
+	return out, nil
+}
+
+// remoteMainPortal returns the name of the remote main portal.
+func remoteMainPortal(ctx context.Context, portalClient sreportalv1connect.PortalServiceClient) (string, error) {
+	resp, err := portalClient.ListPortals(ctx, &sreportalv1.ListPortalsRequest{})
+	if err != nil {
+		return "", fmt.Errorf("list remote portals to find the main portal: %w", err)
+	}
+	for _, p := range resp.Portals {
+		if p.Main {
+			return p.Name, nil
+		}
+	}
+	return "", connect.NewError(connect.CodeNotFound, "remote sreportal has no main portal")
+}
+
+// scalerFromProto maps a remote card. Derived fields (failing, card counts,
+// period approximate) are recomputed locally and ignored here. A Flow always
+// gets a non-nil Steps slice: proto cannot tell an empty list from an absent
+// one, and a projected Flow always has its steps joined.
+func scalerFromProto(in *sreportalv1.Scaler) domainscaler.View {
+	view := domainscaler.View{
+		Portal:             in.Portal,
+		Kind:               in.Kind,
+		Name:               in.Name,
+		UID:                in.Uid,
+		DryRun:             in.DryRun,
+		Stale:              in.Stale,
+		Approximate:        in.Approximate,
+		Generation:         in.Generation,
+		ObservedGeneration: in.ObservedGeneration,
+		Ready: domainscaler.ReadyView{
+			Status:  in.Ready,
+			Reason:  in.ReadyReason,
+			Message: in.ReadyMessage,
+		},
+		PeriodType:             in.PeriodType,
+		PeriodName:             in.PeriodName,
+		NextTransitionTimezone: in.NextTransitionTimezone,
+		InWindow:               in.InWindow,
+		ScheduleError:          in.ScheduleError,
+		ResourceTypes:          cloneStrings(in.ResourceTypes),
+		Namespaces:             cloneStrings(in.Namespaces),
+		ExcludeNamespaces:      cloneStrings(in.ExcludeNamespaces),
+		ProjectID:              in.ProjectId,
+		Region:                 in.Region,
+		Periods:                periodsFromProto(in.Periods),
+		Success:                resourcesFromProto(in.Success),
+		Failed:                 resourcesFromProto(in.Failed),
+		Steps:                  stepsFromProto(in.Steps),
+	}
+	if view.Kind == domainscaler.KindFlow && view.Steps == nil {
+		view.Steps = []domainscaler.Step{}
+	}
+	if in.LastTransition != nil {
+		view.LastTransition = in.LastTransition.AsTime()
+	}
+	if in.NextTransition != nil {
+		view.NextTransition = in.NextTransition.AsTime()
+	}
+	return view
+}
+
+// cloneStrings copies in, keeping nil for an empty list.
+func cloneStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]string(nil), in...)
+}
+
+func periodsFromProto(in []*sreportalv1.ScalerPeriod) []domainscaler.PeriodWindow {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domainscaler.PeriodWindow, 0, len(in))
+	for _, p := range in {
+		if p == nil {
+			continue
+		}
+		out = append(out, domainscaler.PeriodWindow{
+			Name:        p.Name,
+			Type:        p.Type,
+			Timezone:    p.Timezone,
+			Recurring:   p.Recurring,
+			Days:        cloneStrings(p.Days),
+			Start:       p.Start,
+			End:         p.End,
+			Once:        p.Once,
+			Reverse:     p.Reverse,
+			GracePeriod: p.GracePeriod,
+		})
+	}
+	return out
+}
+
+func resourcesFromProto(in []*sreportalv1.ScalerResource) []domainscaler.ResourceResult {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domainscaler.ResourceResult, 0, len(in))
+	for _, r := range in {
+		if r == nil {
+			continue
+		}
+		out = append(out, domainscaler.ResourceResult{
+			Kind:      r.Kind,
+			Namespace: r.Namespace,
+			Name:      r.Name,
+			Detail:    r.Detail,
+		})
+	}
+	return out
+}
+
+func stepsFromProto(in []*sreportalv1.ScalerStep) []domainscaler.Step {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domainscaler.Step, 0, len(in))
+	for _, s := range in {
+		if s == nil {
+			continue
+		}
+		out = append(out, domainscaler.Step{
+			Name:         s.Name,
+			Kind:         s.Kind,
+			PeriodType:   s.PeriodType,
+			PeriodName:   s.PeriodName,
+			Ready:        s.Ready,
+			SuccessCount: s.SuccessCount,
+			FailedCount:  s.FailedCount,
+			Failed:       resourcesFromProto(s.Failed),
+		})
+	}
+	return out
 }
 
 // HealthCheck performs a health check on a remote portal by attempting to list portals.

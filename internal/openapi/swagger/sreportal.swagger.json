@@ -37,6 +37,10 @@
       "description": "ReleaseService provides access to release tracking data"
     },
     {
+      "name": "ScalerService",
+      "description": "ScalerService lists the kubecloudscaler resources projected for a portal."
+    },
+    {
       "name": "StatusService",
       "description": "StatusService provides access to platform status page data\n\n--- Read RPCs (public) ---"
     },
@@ -420,6 +424,38 @@
         ],
         "tags": [
           "ReleaseService"
+        ]
+      }
+    },
+    "/sreportal.v1.ScalerService/ListScalers": {
+      "post": {
+        "operationId": "ScalerService_ListScalers",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListScalersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1ListScalersRequest"
+            }
+          }
+        ],
+        "tags": [
+          "ScalerService"
         ]
       }
     },
@@ -1912,6 +1948,48 @@
       },
       "title": "ListReleasesResponse contains the list of release entries for a day"
     },
+    "v1ListScalersRequest": {
+      "type": "object",
+      "properties": {
+        "portal": {
+          "type": "string",
+          "description": "portal is the portal name whose scalers are listed (required; \"main\" for\nthe default portal)."
+        },
+        "search": {
+          "type": "string",
+          "description": "search keeps scalers whose name contains this value (case-insensitive)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "kind keeps scalers of this exact kind: \"K8s\", \"Gcp\", or \"Flow\"."
+        },
+        "failingOnly": {
+          "type": "boolean",
+          "description": "failing_only keeps scalers with failing = true."
+        }
+      }
+    },
+    "v1ListScalersResponse": {
+      "type": "object",
+      "properties": {
+        "scalers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Scaler"
+          }
+        },
+        "syncError": {
+          "type": "string",
+          "description": "sync_error explains why the list may be incomplete or stale: the\nkubecloudscaler CRDs are not installed, or the last remote sync failed.\nEmpty when the last sync succeeded."
+        },
+        "lastSynced": {
+          "type": "string",
+          "format": "date-time",
+          "description": "last_synced is when the portal's scaler list was last refreshed\nsuccessfully. Unset when it never was."
+        }
+      }
+    },
     "v1MaintenancePhase": {
       "type": "string",
       "enum": [
@@ -2166,6 +2244,10 @@
         "imageInventory": {
           "type": "boolean",
           "title": "image_inventory enables the image inventory page for this portal"
+        },
+        "cloudScaler": {
+          "type": "boolean",
+          "title": "cloud_scaler enables the KubeCloudScaler (Scalers) page, its read-store\nprojection, and the ListScalers API for this portal"
         }
       },
       "title": "PortalFeatures controls which features are enabled for a portal"
@@ -2245,6 +2327,244 @@
         }
       },
       "title": "RemoteSyncStatus contains status information about remote portal synchronization"
+    },
+    "v1Scaler": {
+      "type": "object",
+      "properties": {
+        "portal": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "kind is \"K8s\", \"Gcp\", or \"Flow\"."
+        },
+        "name": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "stale is true when status.observedGeneration is below metadata.generation."
+        },
+        "approximate": {
+          "type": "boolean",
+          "description": "approximate is true when a once or gracePeriod period makes the schedule\nprediction approximate."
+        },
+        "generation": {
+          "type": "string",
+          "format": "int64"
+        },
+        "observedGeneration": {
+          "type": "string",
+          "format": "int64"
+        },
+        "ready": {
+          "type": "string",
+          "description": "ready is the Ready condition status: \"True\", \"False\", \"Unknown\", or empty\nwhen unknown."
+        },
+        "readyReason": {
+          "type": "string"
+        },
+        "readyMessage": {
+          "type": "string"
+        },
+        "periodType": {
+          "type": "string",
+          "description": "period_type is \"up\", \"down\", or \"noaction\"."
+        },
+        "periodName": {
+          "type": "string"
+        },
+        "lastTransition": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nextTransition": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "inWindow": {
+          "type": "boolean",
+          "description": "in_window is true when a period is active. For a reverse period, that\nmeans now is outside its window."
+        },
+        "resourceTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeNamespaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ScalerPeriod"
+          }
+        },
+        "success": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ScalerResource"
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ScalerResource"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ScalerStep"
+          }
+        },
+        "successCount": {
+          "type": "integer",
+          "format": "int32",
+          "description": "success_count and failed_count are the card counts. A Flow sums its steps."
+        },
+        "failedCount": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "scheduleError": {
+          "type": "string",
+          "description": "schedule_error is set when the periods could not be evaluated (bad\ntimezone, time format, or day). Schedule fields are then empty."
+        },
+        "failing": {
+          "type": "boolean",
+          "description": "failing is true when the scaler has failed rows, a failing step, or a\nReady condition of \"False\"."
+        },
+        "nextTransitionTimezone": {
+          "type": "string",
+          "description": "next_transition_timezone is the IANA timezone of the period that owns\nnext_transition; empty means UTC."
+        }
+      },
+      "description": "Scaler is one projected kubecloudscaler card."
+    },
+    "v1ScalerPeriod": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "description": "type is \"up\", \"down\", or \"noaction\"."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "timezone is an IANA name; empty means UTC."
+        },
+        "recurring": {
+          "type": "boolean",
+          "description": "recurring selects HH:MM start/end on days; otherwise start and end are\nfixed \"YYYY-MM-DD HH:MM:SS\" instants."
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "days holds \"mon\"..\"sun\" or \"all\"; empty means every day."
+        },
+        "start": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "once": {
+          "type": "boolean"
+        },
+        "reverse": {
+          "type": "boolean"
+        },
+        "gracePeriod": {
+          "type": "string"
+        },
+        "approximate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1ScalerResource": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "v1ScalerStep": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "periodType": {
+          "type": "string"
+        },
+        "periodName": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "string",
+          "description": "ready is the step's Ready condition status, as on Scaler.ready."
+        },
+        "successCount": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "failedCount": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ScalerResource"
+          }
+        }
+      }
     },
     "v1Silence": {
       "type": "object",

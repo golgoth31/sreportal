@@ -18,6 +18,7 @@ Several MCP servers are mounted on the same port as the web UI (8090 by default)
 | `/mcp/releases` | Release tracking tools |
 | `/mcp/netpol` | Network flow tools |
 | `/mcp/image` | Image inventory tools |
+| `/mcp/scalers` | KubeCloudScaler schedule tools |
 
 Base URL: `http://<sreportal-host>:8090`.
 
@@ -62,6 +63,12 @@ Base URL: `http://<sreportal-host>:8090`.
 |------|-------------|------------|
 | `list_images` | List container images discovered by ImageInventory resources. Returns images with tag type (semver, commit, digest, latest, other), registry, repository, and the workloads using them | `portal`, `search`, `registry`, `tag_type` (all optional) |
 
+### Scalers (at `/mcp/scalers`)
+
+| Tool | Description | Parameters |
+|------|-------------|------------|
+| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards projected for a portal. Returns current period, ready status, success and failure rows, Flow steps, schedule errors, and the portal's last sync time and sync error. Returns nothing when the portal has `cloudScaler` disabled | `portal` (defaults to `main`), `search`, `kind`, `failing_only` (all optional). `failing_only` keeps scalers with failed rows, a Flow step with failures, or a Ready condition of `False` |
+
 ## Setup
 
 ### Claude Code
@@ -96,6 +103,11 @@ claude mcp add sreportal-netpol --transport http http://localhost:8090/mcp/netpo
 claude mcp add sreportal-image --transport http http://localhost:8090/mcp/image
 ```
 
+**Scalers:**
+```bash
+claude mcp add sreportal-scalers --transport http http://localhost:8090/mcp/scalers
+```
+
 ### Claude Desktop
 
 Add to your `claude_desktop_config.json`:
@@ -126,6 +138,10 @@ Add to your `claude_desktop_config.json`:
     "sreportal-image": {
       "transport": "http",
       "url": "http://localhost:8090/mcp/image"
+    },
+    "sreportal-scalers": {
+      "transport": "http",
+      "url": "http://localhost:8090/mcp/scalers"
     }
   }
 }
@@ -141,6 +157,7 @@ Add MCP servers:
 - **Releases**: Type URL, URL: `http://localhost:8090/mcp/releases`
 - **Network flows**: Type URL, URL: `http://localhost:8090/mcp/netpol`
 - **Image inventory**: Type URL, URL: `http://localhost:8090/mcp/image`
+- **Scalers**: Type URL, URL: `http://localhost:8090/mcp/scalers`
 
 ## Example Queries
 
@@ -181,6 +198,13 @@ With the image inventory server:
 - "Which workloads use images tagged `latest`?"
 - "Show images from `ghcr.io`"
 - "List images with semver tags"
+
+With the scalers server:
+
+- "List KubeCloudScaler schedules in the main portal"
+- "Show failing scalers in the production portal"
+- "List Flow scalers"
+- "Which scalers are currently scaled down?"
 
 ## In-App Help
 

@@ -1,0 +1,96 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Scaler } from "@/features/scaler/domain/scaler.types";
+
+const { useScalersMock } = vi.hoisted(() => ({ useScalersMock: vi.fn() }));
+vi.mock("@/features/scaler/hooks/useScalers", () => ({
+  useScalers: useScalersMock,
+}));
+
+import { ScalersPage } from "./ScalersPage";
+
+const card = { name: "nightly", kind: "K8s", periodType: "down", periods: [], steps: [], success: [], failed: [], resourceTypes: [], namespaces: [], excludeNamespaces: [], ready: "True", scheduleError: "", nextTransition: "", nextTransitionTimezone: "", successCount: 0, failedCount: 0 } as unknown as Scaler;
+
+function state(over: Record<string, unknown> = {}) {
+  return {
+    scalers: [],
+    kinds: [],
+    isLoading: false,
+    isFetching: false,
+    error: null,
+    search: "",
+    kindFilter: "",
+    stateFilter: "",
+    failingOnly: false,
+    hasFilters: false,
+    setSearch: vi.fn(),
+    setKindFilter: vi.fn(),
+    setStateFilter: vi.fn(),
+    setFailingOnly: vi.fn(),
+    clearAllFilters: vi.fn(),
+    refetch: vi.fn(),
+    syncError: "",
+    lastSynced: "",
+    hasData: true,
+    totalCount: 0,
+    filteredCount: 0,
+    ...over,
+  };
+}
+
+function renderPage(over: Record<string, unknown>) {
+  useScalersMock.mockReturnValue(state(over));
+  return render(
+    <MemoryRouter>
+      <ScalersPage />
+    </MemoryRouter>,
+  );
+}
+
+afterEach(cleanup);
+
+describe("ScalersPage", () => {
+  it("shows the loading skeleton", () => {
+    renderPage({ isLoading: true, hasData: false });
+    expect(screen.getByLabelText("Loading scalers")).toBeInTheDocument();
+  });
+
+  it("shows an error with no cached data", () => {
+    renderPage({ error: new Error("boom"), hasData: false });
+    expect(screen.getByText("Failed to load scalers")).toBeInTheDocument();
+    expect(screen.getByText("boom")).toBeInTheDocument();
+    expect(screen.queryByText(/No scalers are routed/)).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state", () => {
+    renderPage({});
+    expect(
+      screen.getByText("No scalers are routed to this portal."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the sync-error banner and unavailable empty state", () => {
+    renderPage({
+      syncError: "CRDs not installed",
+      lastSynced: "2026-12-17T10:00:00.000Z",
+    });
+    expect(screen.getByText("CRDs not installed")).toBeInTheDocument();
+    expect(screen.getByText(/Last synced/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Scaler data unavailable: CRDs not installed"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the cached list above a refetch error", () => {
+    renderPage({
+      error: new Error("poll failed"),
+      scalers: [card],
+      totalCount: 1,
+      filteredCount: 1,
+    });
+    expect(screen.getByText("poll failed")).toBeInTheDocument();
+    expect(screen.getByText("nightly")).toBeInTheDocument();
+  });
+});

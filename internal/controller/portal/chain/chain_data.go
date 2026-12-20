@@ -17,9 +17,12 @@ limitations under the License.
 package chain
 
 import (
+	"time"
+
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
 	domainnetpol "github.com/golgoth31/sreportal/internal/domain/netpol"
 	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/remoteclient"
 )
 
@@ -32,8 +35,26 @@ type ChainData struct {
 	FQDNWriter      domaindns.FQDNWriter
 	ReleaseWriter   domainrelease.ReleaseWriter
 	FlowGraphWriter domainnetpol.FlowGraphWriter
+	ScalerWriter    domainscaler.Writer
+	// ScalerNamespace is the portal namespace whose Portals own the scaler
+	// buckets, keyed by portal name. Portals of other namespaces leave them
+	// alone. Empty means every namespace.
+	ScalerNamespace string
 
 	// Runtime state (populated by handlers during the chain)
 	RemoteClient *remoteclient.Client
 	FetchResult  *remoteclient.FetchResult
+
+	// RequeueAfter is a requeue asked by a handler that must not stop the
+	// chain (setting rc.Result.RequeueAfter would). UpdateStatusHandler
+	// applies it when it is shorter than its own requeue.
+	RequeueAfter time.Duration
+}
+
+// RequestRequeue asks for a requeue after d, keeping a shorter one already
+// asked.
+func (d *ChainData) RequestRequeue(after time.Duration) {
+	if after > 0 && (d.RequeueAfter == 0 || after < d.RequeueAfter) {
+		d.RequeueAfter = after
+	}
 }

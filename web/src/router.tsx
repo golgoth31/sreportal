@@ -53,6 +53,9 @@ const StatusPage = lazy(() =>
 const ImagesPage = lazy(() =>
   import("@/pages/ImagesPage").then((m) => ({ default: m.ImagesPage }))
 );
+const ScalersPage = lazy(() =>
+  import("@/pages/ScalersPage").then((m) => ({ default: m.ScalersPage }))
+);
 
 export const router = createBrowserRouter([
   {
@@ -124,6 +127,15 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageSkeleton />}>
             <ImagesPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: ":portalName/scalers",
+        errorElement: <ErrorPage />,
+        element: (
+          <Suspense fallback={<PageSkeleton />}>
+            <ScalersPage />
           </Suspense>
         ),
       },

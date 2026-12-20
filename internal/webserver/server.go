@@ -47,6 +47,7 @@ import (
 	domainnetpol "github.com/golgoth31/sreportal/internal/domain/netpol"
 	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/grpc"
 	"github.com/golgoth31/sreportal/internal/grpc/gen/sreportal/v1/sreportalv1connect"
 	"github.com/golgoth31/sreportal/internal/metrics"
@@ -104,6 +105,9 @@ type Config struct {
 
 	// ImageReader is the read-side interface for Image inventory data.
 	ImageReader domainimage.ImageReader
+
+	// ScalerReader is the read-side interface for kubecloudscaler projections.
+	ScalerReader domainscaler.Reader
 
 	// StatusPageService is the write-path service for status page CRs (nil = read-only)
 	StatusPageService *statuspagesvc.Service
@@ -171,6 +175,9 @@ func (s *Server) setupRoutes() {
 	sreportalv1connect.RegisterEmojiServiceHandler(srv, grpc.NewEmojiService(s.config.EmojiReader))
 	if s.config.ImageReader != nil {
 		sreportalv1connect.RegisterImageServiceHandler(srv, grpc.NewImageService(s.config.ImageReader, s.config.PortalReader))
+	}
+	if s.config.ScalerReader != nil {
+		sreportalv1connect.RegisterScalerServiceHandler(srv, grpc.NewScalerService(s.config.ScalerReader, s.config.PortalReader))
 	}
 	if s.config.Gatherer != nil {
 		sreportalv1connect.RegisterMetricsServiceHandler(srv, grpc.NewMetricsService(s.config.Gatherer))

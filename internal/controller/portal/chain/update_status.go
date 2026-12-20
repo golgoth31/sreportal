@@ -46,10 +46,19 @@ func NewUpdateStatusHandler(c client.Client) *UpdateStatusHandler {
 func (h *UpdateStatusHandler) Handle(ctx context.Context, rc *reconciler.ReconcileContext[*sreportalv1alpha1.Portal, ChainData]) error {
 	portal := rc.Resource
 
+	var err error
 	if portal.Spec.Remote != nil {
-		return h.handleRemote(ctx, rc)
+		err = h.handleRemote(ctx, rc)
+	} else {
+		err = h.handleLocal(ctx, portal)
 	}
-	return h.handleLocal(ctx, portal)
+	if err != nil {
+		return err
+	}
+	if d := rc.Data.RequeueAfter; d > 0 && (rc.Result.RequeueAfter == 0 || d < rc.Result.RequeueAfter) {
+		rc.Result.RequeueAfter = d
+	}
+	return nil
 }
 
 func (h *UpdateStatusHandler) handleLocal(ctx context.Context, portal *sreportalv1alpha1.Portal) error {
