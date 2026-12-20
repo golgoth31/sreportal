@@ -28,6 +28,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -57,9 +58,11 @@ const (
 // fakeScalerService serves a configurable ListScalers.
 type fakeScalerService struct {
 	sreportalv1connect.UnimplementedScalerServiceHandler
-	scalers []*sreportalv1.Scaler
-	err     error
-	calls   atomic.Int32
+	scalers    []*sreportalv1.Scaler
+	err        error
+	syncError  string
+	lastSynced time.Time
+	calls      atomic.Int32
 }
 
 func (f *fakeScalerService) ListScalers(context.Context, *sreportalv1.ListScalersRequest) (*sreportalv1.ListScalersResponse, error) {
@@ -67,7 +70,11 @@ func (f *fakeScalerService) ListScalers(context.Context, *sreportalv1.ListScaler
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &sreportalv1.ListScalersResponse{Scalers: f.scalers}, nil
+	resp := &sreportalv1.ListScalersResponse{Scalers: f.scalers, SyncError: f.syncError}
+	if !f.lastSynced.IsZero() {
+		resp.LastSynced = timestamppb.New(f.lastSynced)
+	}
+	return resp, nil
 }
 
 // scalerServer starts a remote portal serving svc; a nil svc serves no
@@ -96,10 +103,14 @@ func remoteScalerPortal(url string) *sreportalv1alpha1.Portal {
 	}
 }
 
+// seededStore holds a remote mirror of one card for remotePortalName.
 func seededStore(t *testing.T) *scalerreadstore.Store {
 	t.Helper()
 	store := scalerreadstore.NewStore()
-	if err := store.ReplacePortal(context.Background(), remotePortalName, []domainscaler.View{{Kind: kindK8s, Name: oldScalerName}}); err != nil {
+	if err := store.ReplaceRemote(context.Background(), remotePortalName, []domainscaler.View{{Kind: kindK8s, Name: oldScalerName}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordSync(context.Background(), remotePortalName, domainscaler.SyncState{Remote: true}); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -176,7 +187,7 @@ func TestSyncRemoteFailureKeepsBucket(t *testing.T) {
 	cli := newScalerPortalClient(t, portal)
 	store := seededStore(t)
 	synced := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
-	_ = store.RecordSync(context.Background(), remotePortalName, domainscaler.SyncState{LastSynced: synced})
+	_ = store.RecordSync(context.Background(), remotePortalName, domainscaler.SyncState{LastSynced: synced, Remote: true})
 
 	rc := runSync(t, cli, portal, store, chain.ChainData{
 		RemoteClient: remoteclient.NewClient(remoteclient.WithRetryAttempts(2), remoteclient.WithRetryDelay(time.Millisecond)),
@@ -197,6 +208,52 @@ func TestSyncRemoteFailureKeepsBucket(t *testing.T) {
 	}
 	if rc.Data.RequeueAfter != chain.DefaultRemoteSyncInterval || rc.Result.RequeueAfter != 0 {
 		t.Errorf("requeue = data %s / result %s, want a chain-data requeue only", rc.Data.RequeueAfter, rc.Result.RequeueAfter)
+	}
+}
+
+// TestSyncRemoteFailurePurgesLocalCards: a portal that just became remote
+// must not show its old local cards as the remote's data when the remote
+// fetch fails.
+func TestSyncRemoteFailurePurgesLocalCards(t *testing.T) {
+	svc := &fakeScalerService{err: connect.NewError(connect.CodeUnavailable, "down")}
+	portal := remoteScalerPortal(scalerServer(t, svc))
+	cli := newScalerPortalClient(t, portal)
+	store := scalerreadstore.NewStore()
+	if err := store.ReplacePortal(context.Background(), remotePortalName, []domainscaler.View{{Kind: kindK8s, Name: oldScalerName}}); err != nil {
+		t.Fatal(err)
+	}
+
+	runSync(t, cli, portal, store, chain.ChainData{RemoteClient: remoteclient.NewClient(remoteclient.WithRetryAttempts(1))})
+
+	if got := viewNames(t, store, remotePortalName); len(got) != 0 {
+		t.Fatalf("bucket = %v, want the local cards purged", got)
+	}
+	state, _ := store.SyncState(context.Background(), remotePortalName)
+	if !state.Remote || state.Error == "" {
+		t.Errorf("sync state = %+v, want a remote bucket with the fetch error", state)
+	}
+}
+
+// TestSyncRemoteKeepsRemoteSyncState: the mirror reports the remote's own
+// sync error and refresh time.
+func TestSyncRemoteKeepsRemoteSyncState(t *testing.T) {
+	remoteSynced := time.Date(2026, 12, 19, 7, 0, 0, 0, time.UTC)
+	svc := &fakeScalerService{syncError: "kubecloudscaler CRDs are not installed", lastSynced: remoteSynced}
+	portal := remoteScalerPortal(scalerServer(t, svc))
+	cli := newScalerPortalClient(t, portal)
+	store := seededStore(t)
+
+	rc := runSync(t, cli, portal, store, chain.ChainData{RemoteClient: remoteclient.NewClient(remoteclient.WithRetryAttempts(1))})
+
+	state, _ := store.SyncState(context.Background(), remotePortalName)
+	if !strings.Contains(state.Error, "CRDs are not installed") || !state.LastSynced.Equal(remoteSynced) {
+		t.Errorf("sync state = %+v, want the remote error and refresh time", state)
+	}
+	if c := storedCondition(t, cli, remotePortalName); c == nil || c.Status != metav1.ConditionFalse || c.Reason != "RemoteScalersSyncFailed" {
+		t.Errorf("condition = %+v, want ScalersSynced=False/RemoteScalersSyncFailed", c)
+	}
+	if rc.Data.RequeueAfter != 0 {
+		t.Errorf("RequeueAfter = %s, want none: the remote chain resyncs", rc.Data.RequeueAfter)
 	}
 }
 
@@ -317,11 +374,11 @@ func TestRefillLocalNoMatchRecordsCRDMessage(t *testing.T) {
 	if state.Error != "kubecloudscaler CRDs are not installed" {
 		t.Errorf("sync error = %q", state.Error)
 	}
-	if res.Data.RequeueAfter != chain.DefaultRemoteSyncInterval {
-		t.Errorf("RequeueAfter = %s, want %s: installing the CRDs triggers no Portal reconcile", res.Data.RequeueAfter, chain.DefaultRemoteSyncInterval)
+	if res.Data.RequeueAfter != 0 {
+		t.Errorf("RequeueAfter = %s, want none: the CRD watcher resyncs portals when the CRDs appear", res.Data.RequeueAfter)
 	}
-	if c := storedCondition(t, cli, tPortalMain); c == nil || c.Reason != "CRDsNotInstalled" {
-		t.Errorf("condition = %+v, want CRDsNotInstalled", c)
+	if c := storedCondition(t, cli, tPortalMain); c == nil || c.Status != metav1.ConditionTrue || c.Reason != "CRDsNotInstalled" {
+		t.Errorf("condition = %+v, want ScalersSynced=True/CRDsNotInstalled", c)
 	}
 }
 
@@ -353,5 +410,31 @@ func TestRefillLocalSuccessRecordsSyncAndChildOfMissingFlow(t *testing.T) {
 	}
 	if state, _ := store.SyncState(ctx, tPortalMain); state != (domainscaler.SyncState{}) {
 		t.Errorf("sync state = %+v, want cleared", state)
+	}
+}
+
+// TestSyncScalersSkipsPortalOutsideNamespace: buckets are keyed by portal
+// name; a same-name Portal in another namespace must not purge them.
+func TestSyncScalersSkipsPortalOutsideNamespace(t *testing.T) {
+	ctx := context.Background()
+	stray := scalerMainPortal(cloudScalerOff)
+	stray.Namespace = "team-x"
+	cli := newScalerPortalClient(t, stray)
+	store := scalerreadstore.NewStore()
+	if err := store.Upsert(ctx, domainscaler.View{Portal: tPortalMain, Kind: kindK8s, Name: standaloneK8s}); err != nil {
+		t.Fatal(err)
+	}
+
+	runSync(t, cli, stray, store, chain.ChainData{ScalerNamespace: portalNS})
+
+	if got := viewNames(t, store, tPortalMain); len(got) != 1 {
+		t.Fatalf("main bucket = %v, want untouched by a Portal of another namespace", got)
+	}
+	// The bucket is not closed either: the real main portal still writes.
+	if err := store.Upsert(ctx, domainscaler.View{Portal: tPortalMain, Kind: kindK8s, Name: oldScalerName}); err != nil {
+		t.Fatal(err)
+	}
+	if got := viewNames(t, store, tPortalMain); len(got) != 2 {
+		t.Errorf("main bucket = %v, want still open", got)
 	}
 }

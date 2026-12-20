@@ -25,6 +25,27 @@ type Store struct {
 	// them until ReplacePortal refills them, so a write decided from a stale
 	// Portal read cannot bring a purged bucket back.
 	closed map[string]bool
+	// remote holds the portals whose bucket mirrors a remote portal
+	// (written by ReplaceRemote). Upsert, Move and DeleteKindName leave
+	// them alone, so a local write decided from a stale Portal read cannot
+	// mix into the mirror.
+	remote map[string]bool
+
+	// seq numbers the incremental writes (Upsert, Move, DeleteKindName).
+	seq uint64
+	// refilling counts, per portal, the refills begun and not yet ended.
+	refilling map[string]int
+	// touched records, per portal with a refill in flight, the last
+	// incremental write of each kind/name, so ReplacePortalSince can
+	// replay the writes made after the refill listed its objects.
+	touched map[string]map[viewKey]touch
+}
+
+// touch is an incremental write recorded during a refill. A nil view is a
+// delete.
+type touch struct {
+	seq  uint64
+	view *domainscaler.View
 }
 
 var (
@@ -35,9 +56,12 @@ var (
 // NewStore creates an empty Store.
 func NewStore() *Store {
 	return &Store{
-		portals: make(map[string]map[viewKey]domainscaler.View),
-		syncs:   make(map[string]domainscaler.SyncState),
-		closed:  make(map[string]bool),
+		portals:   make(map[string]map[viewKey]domainscaler.View),
+		syncs:     make(map[string]domainscaler.SyncState),
+		closed:    make(map[string]bool),
+		remote:    make(map[string]bool),
+		refilling: make(map[string]int),
+		touched:   make(map[string]map[viewKey]touch),
 	}
 }
 
@@ -76,15 +100,15 @@ func (s *Store) Move(_ context.Context, view domainscaler.View, clearFrom []stri
 }
 
 func (s *Store) upsertLocked(view domainscaler.View) {
+	if s.remote[view.Portal] {
+		return
+	}
+	stored := view.Clone()
+	s.touchLocked(view.Portal, viewKey{Kind: view.Kind, Name: view.Name}, &stored)
 	if s.closed[view.Portal] {
 		return
 	}
-	bucket, ok := s.portals[view.Portal]
-	if !ok {
-		bucket = make(map[viewKey]domainscaler.View)
-		s.portals[view.Portal] = bucket
-	}
-	bucket[viewKey{Kind: view.Kind, Name: view.Name}] = view.Clone()
+	s.setLocked(view.Portal, viewKey{Kind: view.Kind, Name: view.Name}, stored.Clone())
 }
 
 // DeleteKindName implements domainscaler.Writer.
@@ -98,33 +122,126 @@ func (s *Store) DeleteKindName(_ context.Context, kind, name string, portals []s
 }
 
 func (s *Store) deleteLocked(portal, kind, name string) {
-	bucket, ok := s.portals[portal]
-	if !ok {
+	if s.remote[portal] {
 		return
 	}
-	delete(bucket, viewKey{Kind: kind, Name: name})
-	if len(bucket) == 0 {
-		delete(s.portals, portal)
+	key := viewKey{Kind: kind, Name: name}
+	s.touchLocked(portal, key, nil)
+	s.deleteKeyLocked(portal, key)
+}
+
+// touchLocked records an incremental write of key in portal while a refill
+// of portal is in flight. view is nil for a delete.
+func (s *Store) touchLocked(portal string, key viewKey, view *domainscaler.View) {
+	s.seq++
+	if s.refilling[portal] == 0 {
+		return
 	}
+	t, ok := s.touched[portal]
+	if !ok {
+		t = make(map[viewKey]touch)
+		s.touched[portal] = t
+	}
+	t[key] = touch{seq: s.seq, view: view}
+}
+
+// BeginRefill implements domainscaler.Writer.
+func (s *Store) BeginRefill(_ context.Context, portal string) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refilling[portal]++
+	return s.seq, nil
+}
+
+// EndRefill implements domainscaler.Writer.
+func (s *Store) EndRefill(_ context.Context, portal string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.endRefillLocked(portal)
+	return nil
+}
+
+func (s *Store) endRefillLocked(portal string) {
+	if s.refilling[portal] <= 1 {
+		delete(s.refilling, portal)
+		delete(s.touched, portal)
+		return
+	}
+	s.refilling[portal]--
 }
 
 // ReplacePortal implements domainscaler.Writer.
 func (s *Store) ReplacePortal(_ context.Context, portal string, views []domainscaler.View) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.closed, portal)
-	if len(views) == 0 {
-		delete(s.portals, portal)
-		return nil
+	s.replaceLocked(portal, views, false)
+	return nil
+}
+
+// ReplacePortalSince implements domainscaler.Writer.
+func (s *Store) ReplacePortalSince(_ context.Context, portal string, views []domainscaler.View, mark uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.replaceLocked(portal, views, false)
+	for key, t := range s.touched[portal] {
+		if t.seq <= mark {
+			continue
+		}
+		if t.view == nil {
+			s.deleteKeyLocked(portal, key)
+			continue
+		}
+		v := t.view.Clone()
+		v.Portal = portal
+		s.setLocked(portal, key, v)
 	}
-	bucket := make(map[viewKey]domainscaler.View, len(views))
+	if s.refilling[portal] > 0 {
+		s.endRefillLocked(portal)
+	}
+	return nil
+}
+
+// ReplaceRemote implements domainscaler.Writer.
+func (s *Store) ReplaceRemote(_ context.Context, portal string, views []domainscaler.View) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.replaceLocked(portal, views, true)
+	return nil
+}
+
+func (s *Store) replaceLocked(portal string, views []domainscaler.View, remote bool) {
+	delete(s.closed, portal)
+	if remote {
+		s.remote[portal] = true
+	} else {
+		delete(s.remote, portal)
+	}
+	delete(s.portals, portal)
 	for _, v := range views {
 		v = v.Clone()
 		v.Portal = portal
-		bucket[viewKey{Kind: v.Kind, Name: v.Name}] = v
+		s.setLocked(portal, viewKey{Kind: v.Kind, Name: v.Name}, v)
 	}
-	s.portals[portal] = bucket
-	return nil
+}
+
+func (s *Store) setLocked(portal string, key viewKey, v domainscaler.View) {
+	bucket, ok := s.portals[portal]
+	if !ok {
+		bucket = make(map[viewKey]domainscaler.View)
+		s.portals[portal] = bucket
+	}
+	bucket[key] = v
+}
+
+func (s *Store) deleteKeyLocked(portal string, key viewKey) {
+	bucket, ok := s.portals[portal]
+	if !ok {
+		return
+	}
+	delete(bucket, key)
+	if len(bucket) == 0 {
+		delete(s.portals, portal)
+	}
 }
 
 // DeletePortal implements domainscaler.Writer.
@@ -133,6 +250,7 @@ func (s *Store) DeletePortal(_ context.Context, portal string) error {
 	defer s.mu.Unlock()
 	delete(s.portals, portal)
 	delete(s.syncs, portal)
+	delete(s.remote, portal)
 	s.closed[portal] = true
 	return nil
 }

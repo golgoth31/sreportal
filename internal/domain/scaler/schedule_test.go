@@ -14,15 +14,18 @@ func parisLoc(t *testing.T) *time.Location {
 	return loc
 }
 
+// nightWindow is active from 19:00 to 07:00 Paris every day: kubecloudscaler
+// windows never cross midnight, so it reverses the 07:00-19:00 day window.
 func nightWindow(name, typ string) PeriodWindow {
 	return PeriodWindow{
 		Name:      name,
 		Type:      typ,
 		Timezone:  "Europe/Paris",
 		Recurring: true,
-		Days:      []string{"all"},
-		Start:     "19:00",
-		End:       "07:00",
+		Days:      []string{dayAll},
+		Start:     "07:00",
+		End:       "19:00",
+		Reverse:   true,
 	}
 }
 
@@ -122,27 +125,20 @@ func TestDaysFilter(t *testing.T) {
 	if got.ActiveType != PeriodDown {
 		t.Fatalf("Friday 22:00: got %+v, want down", got)
 	}
+	if want := time.Date(2026, 12, 19, 0, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
+		t.Fatalf("Friday 22:00: NextTransition = %v, want %v (end of Friday)", got.NextTransition, want)
+	}
 
-	// Saturday 03:00 belongs to the window that started Friday.
+	// Saturday: a reversed period applies only on its days.
 	sat := time.Date(2026, 12, 19, 3, 0, 0, 0, paris)
 	got, err = EvaluateSchedule([]PeriodWindow{p}, sat)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ActiveType != PeriodDown {
-		t.Fatalf("Saturday 03:00: got %+v, want down", got)
-	}
-
-	// Saturday 22:00: no Saturday window; next start is next Friday 19:00.
-	sat22 := time.Date(2026, 12, 19, 22, 0, 0, 0, paris)
-	got, err = EvaluateSchedule([]PeriodWindow{p}, sat22)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
 	if got.ActiveType != PeriodNoAction {
-		t.Fatalf("Saturday 22:00: got %+v, want noaction", got)
+		t.Fatalf("Saturday 03:00: got %+v, want noaction", got)
 	}
-	if want := time.Date(2026, 12, 25, 19, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
+	if want := time.Date(2026, 12, 25, 0, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
 		t.Fatalf("NextTransition = %v, want %v", got.NextTransition, want)
 	}
 }
@@ -165,11 +161,11 @@ func TestInvalidClock(t *testing.T) {
 	}
 }
 
-func TestReverseWindow(t *testing.T) {
+func TestPlainDayWindow(t *testing.T) {
 	t.Parallel()
 	paris := parisLoc(t)
 	p := nightWindow("night", PeriodDown)
-	p.Reverse = true
+	p.Reverse = false // the plain 07:00-19:00 day window
 
 	at := time.Date(2026, 12, 16, 22, 0, 0, 0, paris)
 	got, err := EvaluateSchedule([]PeriodWindow{p}, at)
@@ -177,9 +173,9 @@ func TestReverseWindow(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if got.ActiveType != PeriodNoAction || got.InWindow {
-		t.Fatalf("22:00 reversed: got %+v, want noaction", got)
+		t.Fatalf("22:00: got %+v, want noaction", got)
 	}
-	// Boundary is the end of the plain window.
+	// Boundary is the next start of the window.
 	if want := time.Date(2026, 12, 17, 7, 0, 0, 0, paris); !got.NextTransition.Equal(want) {
 		t.Fatalf("NextTransition = %v, want %v", got.NextTransition, want)
 	}
@@ -190,7 +186,7 @@ func TestReverseWindow(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if got.ActiveType != PeriodDown || !got.InWindow {
-		t.Fatalf("12:00 reversed: got %+v, want down", got)
+		t.Fatalf("12:00: got %+v, want down", got)
 	}
 }
 

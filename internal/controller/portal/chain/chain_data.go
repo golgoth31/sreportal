@@ -36,6 +36,10 @@ type ChainData struct {
 	ReleaseWriter   domainrelease.ReleaseWriter
 	FlowGraphWriter domainnetpol.FlowGraphWriter
 	ScalerWriter    domainscaler.Writer
+	// ScalerNamespace is the portal namespace whose Portals own the scaler
+	// buckets, keyed by portal name. Portals of other namespaces leave them
+	// alone. Empty means every namespace.
+	ScalerNamespace string
 
 	// Runtime state (populated by handlers during the chain)
 	RemoteClient *remoteclient.Client

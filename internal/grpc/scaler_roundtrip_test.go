@@ -77,7 +77,7 @@ func TestScalerRemoteRoundTrip(t *testing.T) {
 
 	want, err := store.List(ctx, tPortalMain)
 	require.NoError(t, err)
-	require.Equal(t, want, got)
+	require.Equal(t, want, got.Views)
 }
 
 type unimplementedScalers struct {
@@ -183,8 +183,8 @@ func TestFetchScalersEmptyPortalReadsRemoteMainPortal(t *testing.T) {
 	})
 	got, err := remoteclient.NewClient(remoteclient.WithRetryAttempts(1)).FetchScalers(ctx, url, "")
 	require.NoError(t, err)
-	require.Len(t, got, 1)
-	require.Equal(t, tScalerNightly, got[0].Name)
+	require.Len(t, got.Views, 1)
+	require.Equal(t, tScalerNightly, got.Views[0].Name)
 }
 
 func TestFetchScalersEmptyPortalWithoutRemoteMainFails(t *testing.T) {

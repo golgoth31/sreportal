@@ -192,19 +192,37 @@ func (r *Reconciler) projectObject(ctx context.Context, obj *unstructured.Unstru
 func (r *Reconciler) projectStandalone(ctx context.Context, obj *unstructured.Unstructured) (ctrl.Result, error) {
 	view, err := Decode(obj, r.now())
 	if err != nil {
-		return ctrl.Result{}, err
+		return r.dropUnreadable(ctx, obj, nil, fmt.Errorf("decode: %w", err))
 	}
 	view.Portal = PortalOf(obj)
 	if view.Kind == KindFlow {
-		children, err := r.fillFlowSteps(ctx, obj, &view)
+		children, err := r.listFlowChildren(ctx, obj.GetName())
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		if err := r.clearChildCards(ctx, children); err != nil {
+		refs := r.rememberChildren(obj.GetName(), children)
+		if err := JoinFlowSteps(children, &view, r.now()); err != nil {
+			return r.dropUnreadable(ctx, obj, refs, fmt.Errorf("join Flow steps: %w", err))
+		}
+		if err := r.clearChildCards(ctx, refs); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 	return r.writeView(ctx, view)
+}
+
+// dropUnreadable removes the card of obj, and the standalone cards of its
+// Flow children, when obj cannot be decoded or its Flow steps cannot be
+// joined. That is permanent until the object changes, whose event projects
+// it again: no retry is asked. The Portal refill leaves such an object out
+// the same way.
+func (r *Reconciler) dropUnreadable(ctx context.Context, obj *unstructured.Unstructured, children []objectRef, cause error) (ctrl.Result, error) {
+	log.FromContext(ctx).Warn("kubecloudscaler object cannot be read; its card is removed until it changes",
+		"kind", obj.GetKind(), "name", obj.GetName(), "error", cause.Error())
+	if err := r.clearChildCards(ctx, append(children, objectRef{Kind: obj.GetKind(), Name: obj.GetName()})); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, nil
 }
 
 // projectFlowNamed re-projects the Flow name. When the Flow does not exist
@@ -226,8 +244,9 @@ func (r *Reconciler) projectFlowNamed(ctx context.Context, name string, child *u
 	return r.projectStandalone(ctx, flow)
 }
 
-// clearChildCards removes the standalone cards of Flow children, projected
-// while their Flow was missing.
+// clearChildCards removes the cards of refs from the local portals: the
+// standalone cards of Flow children, projected while their Flow was
+// missing, or the card of an unreadable object.
 func (r *Reconciler) clearChildCards(ctx context.Context, children []objectRef) error {
 	if len(children) == 0 {
 		return nil
@@ -306,19 +325,16 @@ func cloudScalerEnabled(portals map[string]*sreportalv1alpha1.Portal, name strin
 	}
 }
 
-// fillFlowSteps joins the children of flow into view and returns them.
-func (r *Reconciler) fillFlowSteps(ctx context.Context, flow *unstructured.Unstructured, view *domainscaler.View) ([]objectRef, error) {
-	children, err := r.listFlowChildren(ctx, flow.GetName())
-	if err != nil {
-		return nil, err
-	}
+// rememberChildren records children as the children of flow and returns
+// their refs.
+func (r *Reconciler) rememberChildren(flow string, children []unstructured.Unstructured) []objectRef {
 	refs := make([]objectRef, 0, len(children))
 	for i := range children {
 		ref := objectRef{Kind: children[i].GetKind(), Name: children[i].GetName()}
-		r.rememberChild(ref, flow.GetName())
+		r.rememberChild(ref, flow)
 		refs = append(refs, ref)
 	}
-	return refs, JoinFlowSteps(children, view, r.now())
+	return refs
 }
 
 func (r *Reconciler) listFlowChildren(ctx context.Context, flowName string) ([]unstructured.Unstructured, error) {

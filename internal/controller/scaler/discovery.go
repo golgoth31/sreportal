@@ -66,6 +66,10 @@ type CRDWatcher struct {
 	Setup func(kinds []string) error
 	// Interval is the polling period. Zero means one minute.
 	Interval time.Duration
+	// OnKindsAdded, when set, is called after a tick that set up at least
+	// one kind, so the scaler lists built while the CRDs were missing get
+	// refilled.
+	OnKindsAdded func(ctx context.Context, kinds []string)
 }
 
 // Start implements manager.Runnable.
@@ -105,6 +109,9 @@ func (w *CRDWatcher) Start(ctx context.Context) error {
 			}
 			if len(added) > 0 {
 				logger.Info("scaler controllers set up", "kinds", added)
+				if w.OnKindsAdded != nil {
+					w.OnKindsAdded(ctx, added)
+				}
 			}
 			if len(setUp) == len(watchedKinds) {
 				return nil

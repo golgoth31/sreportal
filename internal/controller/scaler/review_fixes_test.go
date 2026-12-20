@@ -366,6 +366,7 @@ func TestCRDWatcherSetsUpKindsAsTheyAppear(t *testing.T) {
 		}
 		return false, nil, nil
 	})
+	var resynced [][]string
 	w := &CRDWatcher{
 		Discovery: disco,
 		Interval:  time.Millisecond,
@@ -374,6 +375,11 @@ func TestCRDWatcherSetsUpKindsAsTheyAppear(t *testing.T) {
 			defer mu.Unlock()
 			got = append(got, kinds)
 			return nil
+		},
+		OnKindsAdded: func(_ context.Context, kinds []string) {
+			mu.Lock()
+			defer mu.Unlock()
+			resynced = append(resynced, kinds)
 		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -388,6 +394,14 @@ func TestCRDWatcherSetsUpKindsAsTheyAppear(t *testing.T) {
 	defer mu.Unlock()
 	if len(got) != 3 || !slices.Equal(got[0], []string{KindK8s}) || !slices.Equal(got[1], []string{KindGcp}) || !slices.Equal(got[2], []string{KindFlow}) {
 		t.Errorf("Setup calls = %v, want [[K8s] [Gcp] [Flow]]", got)
+	}
+	// Each tick that set up a kind asks a resync of the portal lists.
+	var added []string
+	for _, kinds := range resynced {
+		added = append(added, kinds...)
+	}
+	if !slices.Equal(added, []string{KindK8s, KindGcp, KindFlow}) {
+		t.Errorf("OnKindsAdded calls = %v, want every added kind reported once", resynced)
 	}
 }
 

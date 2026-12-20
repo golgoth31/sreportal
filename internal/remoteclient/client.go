@@ -588,6 +588,18 @@ func (c *Client) doFetchImages(ctx context.Context, baseURL string, portalName s
 // older than the Scalers page.
 var ErrScalersUnsupported = errors.New("remote portal does not serve scalers")
 
+// ScalersFetchResult is a remote portal's scaler list and the state of its
+// own last refresh.
+type ScalersFetchResult struct {
+	Views []domainscaler.View
+	// SyncError is the remote's sync_error: why its list may be incomplete
+	// or stale. Empty when its last refresh succeeded.
+	SyncError string
+	// LastSynced is when the remote last refreshed its list successfully.
+	// Zero when it never did.
+	LastSynced time.Time
+}
+
 // FetchScalers fetches the scaler list of a remote portal via the
 // ScalerService Connect API. portalName selects the remote portal's bucket;
 // an empty portalName selects the remote main portal, as FetchFQDNs does.
@@ -596,7 +608,7 @@ var ErrScalersUnsupported = errors.New("remote portal does not serve scalers")
 // Errors that a retry cannot fix (connect codes Unimplemented, NotFound,
 // PermissionDenied, Unauthenticated, InvalidArgument) are returned at once.
 // Unimplemented wraps ErrScalersUnsupported.
-func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) ([]domainscaler.View, error) {
+func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) (*ScalersFetchResult, error) {
 	var lastErr error
 
 	for attempt := 0; attempt < c.retryAttempts; attempt++ {
@@ -626,7 +638,7 @@ func (c *Client) FetchScalers(ctx context.Context, baseURL, portalName string) (
 	return nil, fmt.Errorf("fetch scalers failed after %d attempts: %w", c.retryAttempts, lastErr)
 }
 
-func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string) ([]domainscaler.View, error) {
+func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string) (*ScalersFetchResult, error) {
 	conn := c.newConnectClient(baseURL)
 	if portalName == "" {
 		// The scaler store has no bucket for an empty name: read the
@@ -655,7 +667,11 @@ func (c *Client) doFetchScalers(ctx context.Context, baseURL, portalName string)
 		}
 		views = append(views, scalerFromProto(in))
 	}
-	return views, nil
+	out := &ScalersFetchResult{Views: views, SyncError: resp.SyncError}
+	if resp.LastSynced != nil {
+		out.LastSynced = resp.LastSynced.AsTime()
+	}
+	return out, nil
 }
 
 // remoteMainPortal returns the name of the remote main portal.

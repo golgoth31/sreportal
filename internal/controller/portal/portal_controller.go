@@ -18,11 +18,15 @@ package portal
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	sreportalv1alpha1 "github.com/golgoth31/sreportal/api/v1alpha1"
 	"github.com/golgoth31/sreportal/internal/config"
@@ -48,6 +52,12 @@ type PortalReconciler struct {
 	releaseWriter   domainrelease.ReleaseWriter
 	flowGraphWriter domainnetpol.FlowGraphWriter
 	scalerWriter    domainscaler.Writer
+	// scalerNamespace is the namespace whose Portals own the scaler
+	// buckets. Empty means every namespace.
+	scalerNamespace string
+	// scalerResync receives a Portal reconcile request per Portal of
+	// scalerNamespace when ResyncScalers is called.
+	scalerResync chan event.GenericEvent
 }
 
 // SetPortalWriter sets the optional PortalWriter used to push read models into the ReadStore.
@@ -73,6 +83,43 @@ func (r *PortalReconciler) SetFlowGraphWriter(w domainnetpol.FlowGraphWriter) {
 // SetScalerWriter sets the optional scaler Writer used to purge or refill scaler projections.
 func (r *PortalReconciler) SetScalerWriter(w domainscaler.Writer) {
 	r.scalerWriter = w
+}
+
+// SetScalerNamespace restricts the scaler buckets, keyed by portal name, to
+// the Portals of namespace, the one the scaler reconciler resolves portals
+// in. Portals of other namespaces neither refill nor purge them.
+func (r *PortalReconciler) SetScalerNamespace(namespace string) {
+	r.scalerNamespace = namespace
+}
+
+// ownsScalerBucket reports whether a Portal of namespace owns its bucket.
+func (r *PortalReconciler) ownsScalerBucket(namespace string) bool {
+	return r.scalerNamespace == "" || namespace == r.scalerNamespace
+}
+
+// ResyncScalers asks a reconcile of every Portal owning a scaler bucket, so
+// their scaler lists are refilled, as when kubecloudscaler CRDs get
+// installed. It does nothing before SetupWithManager.
+func (r *PortalReconciler) ResyncScalers(ctx context.Context) error {
+	if r.scalerResync == nil {
+		return nil
+	}
+	var list sreportalv1alpha1.PortalList
+	var opts []client.ListOption
+	if r.scalerNamespace != "" {
+		opts = append(opts, client.InNamespace(r.scalerNamespace))
+	}
+	if err := r.List(ctx, &list, opts...); err != nil {
+		return fmt.Errorf("list portals for scaler resync: %w", err)
+	}
+	for i := range list.Items {
+		select {
+		case r.scalerResync <- event.GenericEvent{Object: &list.Items[i]}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // NewPortalReconciler creates a new PortalReconciler with the handler chain.
@@ -130,7 +177,7 @@ func (r *PortalReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 					metrics.ReadstoreWriterErrors.WithLabelValues("portal", "delete").Inc()
 				}
 			}
-			if r.scalerWriter != nil {
+			if r.scalerWriter != nil && r.ownsScalerBucket(req.Namespace) {
 				if delErr := r.scalerWriter.DeletePortal(ctx, req.Name); delErr != nil {
 					logger.Error(delErr, "failed to delete scaler view from read store", "portal", req.Name)
 					metrics.ReadstoreWriterErrors.WithLabelValues("portal", "delete").Inc()
@@ -150,6 +197,7 @@ func (r *PortalReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			ReleaseWriter:   r.releaseWriter,
 			FlowGraphWriter: r.flowGraphWriter,
 			ScalerWriter:    r.scalerWriter,
+			ScalerNamespace: r.scalerNamespace,
 		},
 	}
 
@@ -252,8 +300,10 @@ func portalToView(p *sreportalv1alpha1.Portal) domainportal.PortalView {
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *PortalReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	r.scalerResync = make(chan event.GenericEvent)
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&sreportalv1alpha1.Portal{}).
+		WatchesRawSource(source.Channel(r.scalerResync, &handler.EnqueueRequestForObject{})).
 		Named("portal").
 		Complete(r)
 }

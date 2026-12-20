@@ -59,7 +59,7 @@ func TestStorePortalIsolation(t *testing.T) {
 	}
 
 	// ReplacePortal replaces only the target portal.
-	if err := s.Upsert(ctx, domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: "old"}); err != nil {
+	if err := s.Upsert(ctx, domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: uidOld}); err != nil {
 		t.Fatal(err)
 	}
 	repl := []domainscaler.View{
@@ -130,20 +130,20 @@ func TestStoreDeleteKindNameOnlyListedPortals(t *testing.T) {
 func TestStoreMoveIsScopedAndAtomic(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore()
-	_ = s.Upsert(ctx, domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: nameShared, UID: "old"})
-	_ = s.ReplacePortal(ctx, portalRemote, []domainscaler.View{{Kind: kindK8s, Name: nameShared, UID: "remote"}})
+	_ = s.Upsert(ctx, domainscaler.View{Portal: portalMain, Kind: kindK8s, Name: nameShared, UID: uidOld})
+	_ = s.ReplacePortal(ctx, portalRemote, []domainscaler.View{{Kind: kindK8s, Name: nameShared, UID: uidRemote}})
 
-	moved := domainscaler.View{Portal: portalProd, Kind: kindK8s, Name: nameShared, UID: "new"}
+	moved := domainscaler.View{Portal: portalProd, Kind: kindK8s, Name: nameShared, UID: uidNew}
 	if err := s.Move(ctx, moved, []string{portalMain, portalProd}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.List(ctx, portalMain); len(got) != 0 {
 		t.Fatalf("main after Move = %v", names(got))
 	}
-	if got, _ := s.List(ctx, portalProd); len(got) != 1 || got[0].UID != "new" {
+	if got, _ := s.List(ctx, portalProd); len(got) != 1 || got[0].UID != uidNew {
 		t.Fatalf("production after Move = %+v", got)
 	}
-	if got, _ := s.List(ctx, portalRemote); len(got) != 1 || got[0].UID != "remote" {
+	if got, _ := s.List(ctx, portalRemote); len(got) != 1 || got[0].UID != uidRemote {
 		t.Fatalf("remote after Move = %+v", got)
 	}
 

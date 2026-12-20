@@ -684,6 +684,7 @@ func main() {
 	portalReconciler.SetFQDNWriter(fqdnStore)
 	portalReconciler.SetReleaseWriter(releaseStore)
 	portalReconciler.SetScalerWriter(scalerStore)
+	portalReconciler.SetScalerNamespace(portalNamespace)
 	if err := portalReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Portal")
 		os.Exit(1)
@@ -786,6 +787,15 @@ func main() {
 		Discovery: discoClient,
 		Setup: func(kinds []string) error {
 			return scalerReconciler.SetupWithManager(mgr, kinds)
+		},
+		// Refill the scaler lists of the local portals, built empty while
+		// the CRDs were missing; the send must not block the watcher.
+		OnKindsAdded: func(ctx context.Context, _ []string) {
+			go func() {
+				if err := portalReconciler.ResyncScalers(ctx); err != nil {
+					setupLog.Error(err, "failed to resync scaler lists after kubecloudscaler CRDs appeared")
+				}
+			}()
 		},
 		Interval: time.Minute,
 	}); err != nil {

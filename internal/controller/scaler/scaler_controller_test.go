@@ -2,7 +2,6 @@ package scaler
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -210,24 +209,28 @@ func TestRequeueUsesFifteenMinutesWhenNoTransition(t *testing.T) {
 	}
 }
 
-func TestReconcileReturnsTypedConversionError(t *testing.T) {
+// TestReconcileUnreadableObjectDropsCard: a conversion error is permanent
+// until the object changes, so the reconcile removes the old card and asks
+// no retry, as the Portal refill does.
+func TestReconcileUnreadableObjectDropsCard(t *testing.T) {
 	store := scalerreadstore.NewStore()
+	if err := store.Upsert(context.Background(), domainscaler.View{Portal: portalMain, Kind: KindK8s, Name: standaloneK8s}); err != nil {
+		t.Fatal(err)
+	}
 	obj := k8sScaler(standaloneK8s, nil)
 	if err := unstructured.SetNestedField(obj.Object, "not-a-bool", "spec", keyDryRun); err != nil {
 		t.Fatal(err)
 	}
 	r := newTestReconciler(t, store, mainPortal(), obj)
-	_, err := r.Reconcile(context.Background(), ctrl.Request{Name: standaloneK8s})
-	if err == nil {
-		t.Fatal("Reconcile: want a conversion error")
+	res, err := r.Reconcile(context.Background(), ctrl.Request{Name: standaloneK8s})
+	if err != nil {
+		t.Fatalf("Reconcile: %v, want no error for a permanent conversion error", err)
 	}
-	for _, want := range []string{keyConvertScalerK8s, keyDryRun} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("Reconcile error = %q, want it to contain %q", err, want)
-		}
+	if res.RequeueAfter != 0 {
+		t.Errorf("RequeueAfter = %s, want none", res.RequeueAfter)
 	}
 	if got := listPortal(t, store, portalMain); len(got) != 0 {
-		t.Fatalf("stored views after failed decode = %+v, want empty", got)
+		t.Fatalf("stored views after failed decode = %+v, want the old card removed", got)
 	}
 }
 

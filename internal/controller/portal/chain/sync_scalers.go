@@ -47,6 +47,7 @@ const (
 	reasonRemoteUnsupported = "RemoteUnsupported"
 	reasonRemoteUnreachable = "RemoteUnreachable"
 	reasonCRDsNotInstalled  = "CRDsNotInstalled"
+	reasonRemoteSyncFailed  = "RemoteScalersSyncFailed"
 
 	msgCRDsNotInstalled = "kubecloudscaler CRDs are not installed"
 	msgRemoteNoClient   = "no remote client available for the remote portal"
@@ -87,15 +88,21 @@ type syncOutcome struct {
 	// refreshed is true when the bucket was refilled, also when err reports
 	// objects left out of it.
 	refreshed bool
+	// syncedAt, when set, is the LastSynced to record for a refresh,
+	// instead of now: a remote mirror is only as fresh as the remote list.
+	syncedAt *time.Time
+	// benign marks an err that is a normal state, not a failure: the
+	// condition stays True and no requeue is asked. The error is still
+	// recorded in the sync state, for the Scalers page.
+	benign bool
 }
 
 // requeueReasons are the failures retried after DefaultRemoteSyncInterval.
-// CRDsNotInstalled is among them: installing kubecloudscaler later sets up
-// the scaler controllers but triggers no Portal reconcile.
+// CRDsNotInstalled is not among them: the scaler CRD watcher triggers a
+// Portal reconcile when kubecloudscaler gets installed.
 var requeueReasons = map[string]bool{
 	reasonScalersSyncFailed: true,
 	reasonScalersPartial:    true,
-	reasonCRDsNotInstalled:  true,
 }
 
 // Handle implements reconciler.Handler.
@@ -107,6 +114,14 @@ func (h *SyncScalersHandler) Handle(ctx context.Context, rc *reconciler.Reconcil
 
 	portal := rc.Resource
 	logger := log.FromContext(ctx).WithName("sync-scalers")
+	if !ownsScalerBucket(rc) {
+		// Scaler buckets are keyed by portal name, for the portals of the
+		// portal namespace only: a same-name Portal elsewhere must not
+		// purge or overwrite them.
+		logger.V(1).Info("portal outside the portal namespace; scaler list not synced",
+			"portal", portal.Name, "namespace", portal.Namespace)
+		return nil
+	}
 
 	if !portal.Spec.Features.IsCloudScalerEnabled() {
 		if err := writer.DeletePortal(ctx, portal.Name); err != nil {
@@ -116,17 +131,25 @@ func (h *SyncScalersHandler) Handle(ctx context.Context, rc *reconciler.Reconcil
 		return h.removeCondition(ctx, portal)
 	}
 
+	prev, err := h.previousState(ctx, writer, portal.Name)
+	if err != nil {
+		return err
+	}
 	var out syncOutcome
 	if portal.Spec.Remote != nil {
-		out = h.syncRemote(ctx, rc, writer)
+		out = h.syncRemote(ctx, rc, writer, prev)
 	} else {
-		prev, err := h.previousState(ctx, writer, portal.Name)
-		if err != nil {
-			return err
-		}
 		out = h.refillLocal(ctx, portal, writer, prev)
 	}
 	return h.record(ctx, rc, writer, out)
+}
+
+// ownsScalerBucket reports whether the portal's scaler bucket is synced by
+// this portal: it is when the chain has no ScalerNamespace set, or the
+// portal lives in it.
+func ownsScalerBucket(rc *reconciler.ReconcileContext[*sreportalv1alpha1.Portal, ChainData]) bool {
+	ns := rc.Data.ScalerNamespace
+	return ns == "" || rc.Resource.Namespace == ns
 }
 
 // recordScalerRemoteFailure records, for a remote portal whose remote could
@@ -137,7 +160,7 @@ func (h *SyncScalersHandler) Handle(ctx context.Context, rc *reconciler.Reconcil
 func recordScalerRemoteFailure(ctx context.Context, c client.Client, rc *reconciler.ReconcileContext[*sreportalv1alpha1.Portal, ChainData], cause error) error {
 	writer := rc.Data.ScalerWriter
 	portal := rc.Resource
-	if writer == nil || portal.Spec.Remote == nil || !portal.Spec.Features.IsCloudScalerEnabled() {
+	if writer == nil || portal.Spec.Remote == nil || !portal.Spec.Features.IsCloudScalerEnabled() || !ownsScalerBucket(rc) {
 		return nil
 	}
 	h := NewSyncScalersHandler(c)
@@ -150,13 +173,24 @@ func recordScalerRemoteFailure(ctx context.Context, c client.Client, rc *reconci
 		reason:  reasonRemoteUnreachable,
 		message: "Remote portal unreachable, scaler list not refreshed: " + cause.Error(),
 	}
-	if !prev.Remote {
-		if err := writer.ReplacePortal(ctx, portal.Name, nil); err != nil {
-			return fmt.Errorf("purge local scaler list of remote portal %s: %w", portal.Name, err)
-		}
-		out.replaced = true
+	if err := purgeLocalCards(ctx, writer, portal.Name, prev, &out); err != nil {
+		return err
 	}
 	return h.record(ctx, rc, writer, out)
+}
+
+// purgeLocalCards empties, for a remote portal whose list could not be
+// refreshed, a bucket still holding local cards from before the portal
+// became remote, so they are not shown as the remote's data.
+func purgeLocalCards(ctx context.Context, writer domainscaler.Writer, portal string, prev domainscaler.SyncState, out *syncOutcome) error {
+	if prev.Remote {
+		return nil
+	}
+	if err := writer.ReplaceRemote(ctx, portal, nil); err != nil {
+		return fmt.Errorf("purge local scaler list of remote portal %s: %w", portal, err)
+	}
+	out.replaced = true
+	return nil
 }
 
 // record stores the sync state, sets the ScalersSynced condition, and asks
@@ -169,15 +203,28 @@ func (h *SyncScalersHandler) record(ctx context.Context, rc *reconciler.Reconcil
 	}
 	cond := metav1.Condition{Type: conditionTypeScalersSynced, LastTransitionTime: metav1.Now()}
 	state := prev
-	if out.err == nil {
-		state = domainscaler.SyncState{LastSynced: h.now(), Remote: prev.Remote}
+	syncedAt := h.now()
+	if out.syncedAt != nil {
+		syncedAt = *out.syncedAt
+	}
+	switch {
+	case out.err == nil:
+		state = domainscaler.SyncState{LastSynced: syncedAt, Remote: prev.Remote}
 		cond.Status = metav1.ConditionTrue
 		cond.Reason = reasonScalersSynced
 		cond.Message = "Scaler list synced"
-	} else {
+	case out.benign:
 		state.Error = out.err.Error()
 		if out.refreshed {
-			state.LastSynced = h.now()
+			state.LastSynced = syncedAt
+		}
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = out.reason
+		cond.Message = out.message
+	default:
+		state.Error = out.err.Error()
+		if out.refreshed {
+			state.LastSynced = syncedAt
 		}
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = out.reason
@@ -236,13 +283,13 @@ func (h *SyncScalersHandler) removeCondition(ctx context.Context, portal *srepor
 	return nil
 }
 
-func (h *SyncScalersHandler) syncRemote(ctx context.Context, rc *reconciler.ReconcileContext[*sreportalv1alpha1.Portal, ChainData], writer domainscaler.Writer) syncOutcome {
+func (h *SyncScalersHandler) syncRemote(ctx context.Context, rc *reconciler.ReconcileContext[*sreportalv1alpha1.Portal, ChainData], writer domainscaler.Writer, prev domainscaler.SyncState) syncOutcome {
 	portal := rc.Resource
 	remote := portal.Spec.Remote
 	remoteLog := log.Default().WithName("portal").WithName("remote")
 
 	unsupported := func(err error) syncOutcome {
-		if purgeErr := writer.ReplacePortal(ctx, portal.Name, nil); purgeErr != nil {
+		if purgeErr := writer.ReplaceRemote(ctx, portal.Name, nil); purgeErr != nil {
 			return syncOutcome{err: purgeErr, reason: reasonScalersSyncFailed, message: "Failed to purge scaler list: " + purgeErr.Error()}
 		}
 		remoteLog.V(1).Info("remote portal does not serve scalers", "name", portal.Name, "url", remote.URL, "reason", err.Error())
@@ -253,11 +300,20 @@ func (h *SyncScalersHandler) syncRemote(ctx context.Context, rc *reconciler.Reco
 		return unsupported(errors.New("remote portal does not serve scalers: cloudScaler is disabled or unknown there"))
 	}
 
-	if rc.Data.RemoteClient == nil {
-		return syncOutcome{err: errors.New(msgRemoteNoClient), reason: reasonScalersSyncFailed, message: msgRemoteNoClient}
+	// failed reports a failure that keeps the previous remote list. A
+	// bucket still holding local cards is purged instead.
+	failed := func(out syncOutcome) syncOutcome {
+		if err := purgeLocalCards(ctx, writer, portal.Name, prev, &out); err != nil {
+			log.FromContext(ctx).WithName("sync-scalers").Error(err, "failed to purge the local scaler list of a remote portal", "portal", portal.Name)
+		}
+		return out
 	}
 
-	views, err := rc.Data.RemoteClient.FetchScalers(ctx, remote.URL, remote.Portal)
+	if rc.Data.RemoteClient == nil {
+		return failed(syncOutcome{err: errors.New(msgRemoteNoClient), reason: reasonScalersSyncFailed, message: msgRemoteNoClient})
+	}
+
+	fetched, err := rc.Data.RemoteClient.FetchScalers(ctx, remote.URL, remote.Portal)
 	if err != nil {
 		if errors.Is(err, remoteclient.ErrScalersUnsupported) {
 			return unsupported(err)
@@ -265,32 +321,64 @@ func (h *SyncScalersHandler) syncRemote(ctx context.Context, rc *reconciler.Reco
 		metrics.PortalRemoteSyncErrorsTotal.WithLabelValues(portal.Name).Inc()
 		remoteLog.Warn("failed to fetch scalers from remote portal; keeping the previous list",
 			"name", portal.Name, "url", remote.URL, "remotePortal", remote.Portal, "error", err.Error())
-		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to fetch scalers from remote portal: " + err.Error()}
+		return failed(syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to fetch scalers from remote portal: " + err.Error()})
 	}
-	if err := writer.ReplacePortal(ctx, portal.Name, views); err != nil {
-		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to store remote scaler list: " + err.Error()}
+	if err := writer.ReplaceRemote(ctx, portal.Name, fetched.Views); err != nil {
+		return failed(syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to store remote scaler list: " + err.Error()})
 	}
-	return syncOutcome{replaced: true, refreshed: true}
+	// The mirror is only as fresh, and as complete, as the remote's list.
+	// A remote that reports no refresh time and no error is taken as
+	// fresh.
+	syncedAt := fetched.LastSynced
+	if syncedAt.IsZero() && fetched.SyncError == "" {
+		syncedAt = h.now()
+	}
+	out := syncOutcome{replaced: true, refreshed: true, syncedAt: &syncedAt}
+	if fetched.SyncError != "" {
+		out.err = fmt.Errorf("remote portal: %s", fetched.SyncError)
+		out.reason = reasonRemoteSyncFailed
+		out.message = "Remote portal scaler list may be incomplete or stale: " + fetched.SyncError
+	}
+	return out
 }
 
 // refillLocal replaces the bucket with the local cards annotated for
 // portal. prev is the bucket's sync state before this refill.
 func (h *SyncScalersHandler) refillLocal(ctx context.Context, portal *sreportalv1alpha1.Portal, writer domainscaler.Writer, prev domainscaler.SyncState) syncOutcome {
 	logger := log.FromContext(ctx).WithName("sync-scalers")
+	// The mark is taken before listing, so the scaler writes made while
+	// the list runs are replayed over it rather than undone.
+	mark, err := writer.BeginRefill(ctx, portal.Name)
+	if err != nil {
+		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to begin scaler refill: " + err.Error()}
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			if endErr := writer.EndRefill(ctx, portal.Name); endErr != nil {
+				logger.Error(endErr, "failed to end scaler refill", "portal", portal.Name)
+			}
+		}
+	}()
+	replace := func(views []domainscaler.View) error {
+		ended = true
+		return writer.ReplacePortalSince(ctx, portal.Name, views, mark)
+	}
+
 	views, skipped, err := h.localViews(ctx, portal.Name)
 	if errors.Is(err, errCRDsNotInstalled) {
 		logger.V(1).Info("kubecloudscaler CRDs are not installed; scaler list left empty", "portal", portal.Name)
-		if replErr := writer.ReplacePortal(ctx, portal.Name, nil); replErr != nil {
+		if replErr := replace(nil); replErr != nil {
 			return syncOutcome{err: replErr, reason: reasonScalersSyncFailed, message: "Failed to purge scaler list: " + replErr.Error()}
 		}
-		return syncOutcome{err: err, reason: reasonCRDsNotInstalled, message: msgCRDsNotInstalled, replaced: true}
+		return syncOutcome{err: err, reason: reasonCRDsNotInstalled, message: msgCRDsNotInstalled, replaced: true, refreshed: true, benign: true}
 	}
 	if err != nil {
 		out := syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to list kubecloudscaler objects: " + err.Error()}
 		if prev.Remote {
 			// The bucket still mirrors the remote portal this portal was:
 			// drop it rather than show it as local data.
-			if replErr := writer.ReplacePortal(ctx, portal.Name, nil); replErr != nil {
+			if replErr := replace(nil); replErr != nil {
 				logger.Error(replErr, "failed to purge the remote scaler list of a local portal", "portal", portal.Name)
 				return out
 			}
@@ -299,7 +387,7 @@ func (h *SyncScalersHandler) refillLocal(ctx context.Context, portal *sreportalv
 		logger.Error(err, "failed to refill scaler list; keeping the previous list", "portal", portal.Name)
 		return out
 	}
-	if err := writer.ReplacePortal(ctx, portal.Name, views); err != nil {
+	if err := replace(views); err != nil {
 		return syncOutcome{err: err, reason: reasonScalersSyncFailed, message: "Failed to store scaler list: " + err.Error()}
 	}
 	if len(skipped) > 0 {

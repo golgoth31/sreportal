@@ -27,24 +27,36 @@ var weekdays = map[string]time.Weekday{
 	"sat": time.Saturday,
 }
 
-// interval is a half-open [start, end) span of time.
+// interval is a half-open [start, end) span of time. clipped marks an end
+// cut by the search horizon rather than a real boundary.
 type interval struct {
 	start, end time.Time
+	clipped    bool
 }
 
 // EvaluateSchedule computes the active period at now and the nearest future
-// boundary of any period.
+// boundary of any period. It follows kubecloudscaler (pkg/period):
 //
-// An empty timezone means UTC. A recurring window whose end is before its
-// start crosses midnight and is one window attributed to the day it starts.
+//   - An empty timezone means UTC.
+//   - A recurring window is anchored to one calendar day: endTime "00:00"
+//     means the end of that day (23:59:59), and an endTime before startTime
+//     is an error. Windows never cross midnight; reverse a daytime window to
+//     get a night one.
+//   - Days match on their first 3 lowercase letters ("Monday" is "mon");
+//     "all" matches every day. An empty day list matches no day, so the
+//     period is never active, also when reversed.
+//   - Reverse inverts the window only on the days the period matches: a
+//     reversed period is active on those days outside the window, and never
+//     on the other days.
+//   - A fixed window ignores Reverse, and an end before its start is an
+//     error.
+//
 // Windows are half-open: now == start is inside, now == end is outside.
-// Reverse inverts the window. The first active period in slice order wins;
-// when none is active the result is "noaction". Once and GracePeriod only set
-// Approximate: they never change the clock.
-//
-// Recurring windows with identical start and end, and fixed windows whose end
-// is not after their start, are empty. A Reverse period with an empty window
-// is therefore always active.
+// The first active period in slice order wins; when none is active the
+// result is "noaction". Once and GracePeriod only set Approximate: they
+// never change the clock. A recurring window with identical start and end,
+// and a fixed window with identical start and end, are empty; a reversed
+// recurring period with an empty window is active all day on its days.
 //
 // Wall clock times are resolved in the period timezone for each calendar
 // day with time.Date. A time inside a spring-forward gap is shifted by the
@@ -55,8 +67,8 @@ type interval struct {
 // second occurrence). Weekdays always come from the calendar date, so a zone
 // whose DST change happens at midnight keeps the right weekday.
 //
-// One invalid period (bad timezone, time format, or day) fails the whole
-// evaluation: the error names that period.
+// One invalid period (bad timezone, time format, order, or day) fails the
+// whole evaluation: the error names that period.
 func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, error) {
 	res := ScheduleResult{ActiveType: PeriodNoAction}
 	var (
@@ -66,7 +78,7 @@ func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, er
 	)
 
 	for _, p := range periods {
-		ivs, err := p.intervals(now)
+		ivs, err := p.activeIntervals(now)
 		if err != nil {
 			return ScheduleResult{}, fmt.Errorf("period %q: %w", p.Name, err)
 		}
@@ -77,8 +89,8 @@ func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, er
 			if !now.Before(iv.start) && now.Before(iv.end) {
 				inside = true
 			}
-			for _, b := range [2]time.Time{iv.start, iv.end} {
-				if !b.After(now) {
+			for i, b := range [2]time.Time{iv.start, iv.end} {
+				if !b.After(now) || (i == 1 && iv.clipped) {
 					continue
 				}
 				if res.NextTransition.IsZero() || b.Before(res.NextTransition) {
@@ -91,7 +103,7 @@ func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, er
 			}
 		}
 
-		if !activeFound && inside != p.Reverse {
+		if !activeFound && inside {
 			activeFound = true
 			res.ActiveType = p.Type
 			res.ActiveName = p.Name
@@ -104,9 +116,10 @@ func EvaluateSchedule(periods []PeriodWindow, now time.Time) (ScheduleResult, er
 	return res, nil
 }
 
-// intervals returns the occurrences of the (non-reversed) window that can
-// contain now or start/end after it.
-func (p PeriodWindow) intervals(now time.Time) ([]interval, error) {
+// activeIntervals returns, sorted and merged, the spans during which the
+// period is active (Reverse applied) that can contain now or start/end
+// after it.
+func (p PeriodWindow) activeIntervals(now time.Time) ([]interval, error) {
 	loc := time.UTC
 	if p.Timezone != "" {
 		l, err := time.LoadLocation(p.Timezone)
@@ -130,35 +143,59 @@ func (p PeriodWindow) fixedIntervals(loc *time.Location) ([]interval, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse end time %q: %w", p.End, err)
 	}
-	if !end.After(start) {
+	if start.After(end) {
+		return nil, fmt.Errorf("start time %q is after end time %q", p.Start, p.End)
+	}
+	if start.Equal(end) {
 		return nil, nil
 	}
 	return []interval{{start: start, end: end}}, nil
 }
 
+// clock is a wall clock time of day.
+type clock struct{ h, m, s int }
+
+func (c clock) seconds() int { return c.h*3600 + c.m*60 + c.s }
+
 func (p PeriodWindow) recurringIntervals(now time.Time, loc *time.Location) ([]interval, error) {
-	start, err := time.Parse(clockLayout, p.Start)
+	st, err := time.Parse(clockLayout, p.Start)
 	if err != nil {
 		return nil, fmt.Errorf("parse start time %q: %w", p.Start, err)
 	}
-	end, err := time.Parse(clockLayout, p.End)
+	et, err := time.Parse(clockLayout, p.End)
 	if err != nil {
 		return nil, fmt.Errorf("parse end time %q: %w", p.End, err)
+	}
+	start := clock{h: st.Hour(), m: st.Minute()}
+	end := clock{h: et.Hour(), m: et.Minute()}
+	if end == (clock{}) {
+		// kubecloudscaler reads an endTime of 00:00 as the end of the day.
+		end = clock{h: 23, m: 59, s: 59}
+	}
+	if start.seconds() > end.seconds() {
+		return nil, fmt.Errorf("start time %q is after end time %q", p.Start, p.End)
 	}
 	days, err := parseDays(p.Days)
 	if err != nil {
 		return nil, err
 	}
-	startMin := start.Hour()*60 + start.Minute()
-	endMin := end.Hour()*60 + end.Minute()
-	if startMin == endMin {
-		return nil, nil
-	}
-	crossesMidnight := endMin < startMin
 
 	y, m, d := now.Date()
 	var out []interval
-	// Start one day back so a window that began yesterday and ends today counts.
+	add := func(s, e time.Time) {
+		if !e.After(s) {
+			// Empty, or fully inside a spring-forward gap this day.
+			return
+		}
+		if n := len(out); n > 0 && !s.After(out[n-1].end) {
+			if e.After(out[n-1].end) {
+				out[n-1].end = e
+			}
+			return
+		}
+		out = append(out, interval{start: s, end: e})
+	}
+	// Start one day back so a reversed span that began yesterday counts.
 	for offset := -1; offset <= maxLookaheadDays; offset++ {
 		// The calendar day and its weekday come from a UTC noon: local
 		// midnight may not exist on a DST change day (America/Santiago).
@@ -167,30 +204,37 @@ func (p PeriodWindow) recurringIntervals(now time.Time, loc *time.Location) ([]i
 			continue
 		}
 		dy, dm, dd := day.Date()
-		s := time.Date(dy, dm, dd, start.Hour(), start.Minute(), 0, 0, loc)
-		endDay := dd
-		if crossesMidnight {
-			endDay++
-		}
-		e := time.Date(dy, dm, endDay, end.Hour(), end.Minute(), 0, 0, loc)
-		if !e.After(s) {
-			// The whole window falls in a spring-forward gap this day.
+		s := time.Date(dy, dm, dd, start.h, start.m, start.s, 0, loc)
+		e := time.Date(dy, dm, dd, end.h, end.m, end.s, 0, loc)
+		if !p.Reverse {
+			add(s, e)
 			continue
 		}
-		out = append(out, interval{start: s, end: e})
+		add(time.Date(dy, dm, dd, 0, 0, 0, 0, loc), s)
+		add(e, time.Date(dy, dm, dd+1, 0, 0, 0, 0, loc))
+	}
+	// A reversed span running into the last searched day may go on past it:
+	// its end is the search horizon, not a transition.
+	if n := len(out); n > 0 {
+		horizon := time.Date(y, m, d+maxLookaheadDays+1, 0, 0, 0, 0, loc)
+		out[n-1].clipped = !out[n-1].end.Before(horizon)
 	}
 	return out, nil
 }
 
-// parseDays turns the spec day list into a weekday set. An empty list means
-// every day, like "all".
+// dayPrefixLen is how many leading letters of a day kubecloudscaler reads.
+const dayPrefixLen = 3
+
+// parseDays turns the spec day list into a weekday set, as kubecloudscaler
+// reads it: each day matches on its first 3 lowercase letters, "all" (any
+// case) matches every day, and an empty list matches no day.
 func parseDays(days []string) (map[time.Weekday]bool, error) {
 	set := make(map[time.Weekday]bool, 7)
-	if len(days) == 0 {
-		days = []string{"all"}
-	}
 	for _, raw := range days {
-		name := strings.ToLower(strings.TrimSpace(raw))
+		if len(raw) < dayPrefixLen {
+			return nil, fmt.Errorf("invalid day %q", raw)
+		}
+		name := strings.ToLower(raw)[:dayPrefixLen]
 		if name == "all" {
 			for _, wd := range weekdays {
 				set[wd] = true

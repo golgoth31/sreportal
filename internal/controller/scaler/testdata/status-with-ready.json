@@ -19,7 +19,7 @@
           "recurring": {
             "days": ["all"],
             "startTime": "19:00",
-            "endTime": "07:00",
+            "endTime": "00:00",
             "timezone": "Europe/Paris"
           }
         }

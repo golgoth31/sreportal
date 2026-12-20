@@ -56,7 +56,7 @@ func TestMapUpstreamK8s(t *testing.T) {
 	}
 	period := view.Periods[0]
 	if period.Name != periodNight || period.Type != domainscaler.PeriodDown || !period.Recurring ||
-		period.Timezone != timezoneEuropeParis || period.Start != periodStartEvening || period.End != periodEndMorning ||
+		period.Timezone != timezoneEuropeParis || period.Start != periodStartEvening || period.End != periodEndMidnight ||
 		fmt.Sprint(period.Days) != "[all]" {
 		t.Errorf("mapped period = %+v", period)
 	}

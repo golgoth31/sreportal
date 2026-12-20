@@ -279,9 +279,11 @@ When `status.resources` is absent on a Flow, build `steps` by joining children (
 
 **Next transition.** Pure function in the domain package, tested without a cluster. Supported inputs:
 
-- Recurring windows: `days` (`mon`…`sun` or `all`), `startTime`, `endTime` (`HH:MM`), `timezone` (empty → UTC). A window that passes midnight (`19:00`–`07:00`) is one window.
-- Fixed windows: `startTime` and `endTime` as `YYYY-MM-DD HH:MM:SS`, with timezone.
-- `reverse: true` inverts the window (active outside it).
+These follow kubecloudscaler's `pkg/period`:
+
+- Recurring windows: `days`, `startTime`, `endTime` (`HH:MM`), `timezone` (empty → UTC). A day matches on its first 3 lowercase letters (`mon`, `Monday`, `MONDAY`); `all` matches every day; an empty list matches no day. A window stays within one calendar day: `endTime` `00:00` means the end of the day (23:59:59), and an `endTime` before `startTime` (`19:00`–`07:00`) is a schedule error. Reverse a daytime window to get a night one.
+- Fixed windows: `startTime` and `endTime` as `YYYY-MM-DD HH:MM:SS`, with timezone. An end before the start is a schedule error.
+- `reverse: true` inverts a recurring window on its days only: active on those days outside the window, never on the others. Fixed windows ignore `reverse`.
 - Several periods: the first active period in spec order wins, matching `SetActivePeriod`. If none is active, the state is idle.
 
 `once` and `gracePeriod` are copied onto the window for display. They do not affect `nextTransition`. When either is set, the card marks the next change as approximate. The portal does not reimplement run-once hashing.
@@ -309,7 +311,7 @@ The store keeps a sync state per portal (`lastSynced`, `error`, and whether the 
 | Situation | status | reason | effect |
 |---|---|---|---|
 | Local refill or remote fetch succeeded | True | `ScalersSynced` | bucket replaced, `lastSynced` set |
-| CRDs not served | False | `CRDsNotInstalled` | bucket empty, logged at V(1), requeue after `DefaultRemoteSyncInterval` (installing the CRDs triggers no Portal reconcile) |
+| CRDs not served | True | `CRDsNotInstalled` | bucket empty, sync error recorded for the page, logged at V(1), no requeue: the CRD watcher triggers a reconcile of the portal-namespace Portals when kubecloudscaler kinds get served |
 | Some local objects cannot be decoded or joined | False | `ScalersPartiallySynced` | bucket replaced without them, `lastSynced` set, skips listed in the sync error, requeue after `DefaultRemoteSyncInterval` |
 | Remote health check, client build, or FQDN fetch failed | False | `RemoteUnreachable` | previous remote bucket kept (a bucket still holding local cards is purged), sync error recorded |
 | Remote advertises `cloudScaler=false`, or answers `Unimplemented` | False | `RemoteUnsupported` | bucket purged, no metric, no retry |
@@ -323,7 +325,7 @@ Route `/:portalName/scalers`. Sidebar entry **Scalers**, Lucide `CalendarClock`,
 
 ```
 nightly-downscale     DOWN     12 ok · 0 failed     back 07:00
-  K8s · deployments · Europe/Paris · every day 19:00–07:00
+  K8s · deployments · Europe/Paris · every day 19:00–00:00
 
 db-hibernation        IDLE     next down Fri 20:00
   K8s · cnpg-clusters · staging
@@ -348,7 +350,7 @@ The page does not offer create or edit actions.
 
 ### 8.7 Tests (portal)
 
-- Domain: midnight-crossing window, timezone, `reverse`, first-period-wins, fixed window in the past, `once` flagged approximate and ignored by the clock.
+- Domain: end-of-day `00:00`, end-before-start error, day prefixes, timezone, `reverse`, first-period-wins, fixed window in the past, `once` flagged approximate and ignored by the clock.
 - Reconciler: annotation routing, default `main`, Flow child hidden and attached, feature flag off drops the entry, delete drops the entry, missing `Ready` uses the compatibility rule, Flow with empty `status.resources` joins children.
 - Portal chain: flag off deletes the slice without waiting for a scaler reconcile; flag on refills it from a list.
 - RPC: portal isolation, search, `failing_only`.

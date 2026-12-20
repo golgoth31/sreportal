@@ -41,11 +41,13 @@ type PeriodWindow struct {
 	// Recurring selects HH:MM windows on Days; otherwise Start and End are
 	// fixed "YYYY-MM-DD HH:MM:SS" instants.
 	Recurring bool
-	// Days holds "mon".."sun" or "all", case-insensitive and trimmed. An
-	// empty list means every day. Only used by recurring windows.
+	// Days holds day names read on their first 3 letters, case-insensitive
+	// ("mon", "Monday"), or "all". An empty list matches no day. Only used
+	// by recurring windows.
 	Days       []string
 	Start, End string
-	// Once and Reverse mirror the spec flags. Reverse inverts the window.
+	// Once and Reverse mirror the spec flags. Reverse inverts a recurring
+	// window on its days; fixed windows ignore it.
 	Once, Reverse bool
 	GracePeriod   string
 }
@@ -219,13 +221,31 @@ type Writer interface {
 	Move(ctx context.Context, view View, clearFrom []string) error
 	// DeleteKindName removes kind/name from each bucket in portals. Other
 	// buckets are left untouched.
+	//
+	// Upsert, Move and DeleteKindName never change a bucket written by
+	// ReplaceRemote: it mirrors a remote portal.
 	DeleteKindName(ctx context.Context, kind, name string, portals []string) error
-	// ReplacePortal replaces portal's bucket with copies of views. Each
-	// view's Portal is rewritten to portal; when two views share a
-	// kind/name the last one wins. An empty slice deletes the bucket. The
-	// sync state of the portal is kept. It reopens a portal purged by
-	// DeletePortal.
+	// ReplacePortal replaces portal's bucket with copies of views, as a
+	// local bucket. Each view's Portal is rewritten to portal; when two
+	// views share a kind/name the last one wins. An empty slice deletes the
+	// bucket. The sync state of the portal is kept. It reopens a portal
+	// purged by DeletePortal.
 	ReplacePortal(ctx context.Context, portal string, views []View) error
+	// BeginRefill starts a local refill of portal and returns a mark to
+	// take before listing the objects. Until ReplacePortalSince or
+	// EndRefill, the incremental writes to portal are recorded.
+	BeginRefill(ctx context.Context, portal string) (uint64, error)
+	// ReplacePortalSince is ReplacePortal for a refill begun at mark: the
+	// incremental writes to portal recorded after mark are replayed over
+	// views, so a delete or update made while the refill listed its
+	// objects is not undone by the older list. It ends the refill.
+	ReplacePortalSince(ctx context.Context, portal string, views []View, mark uint64) error
+	// EndRefill ends a refill that does not replace the bucket.
+	EndRefill(ctx context.Context, portal string) error
+	// ReplaceRemote replaces portal's bucket as ReplacePortal does, and
+	// marks it as the mirror of a remote portal until a local replace or
+	// DeletePortal.
+	ReplaceRemote(ctx context.Context, portal string, views []View) error
 	// DeletePortal removes portal's bucket and its sync state, and closes
 	// the portal to Upsert and Move until ReplacePortal refills it.
 	DeletePortal(ctx context.Context, portal string) error

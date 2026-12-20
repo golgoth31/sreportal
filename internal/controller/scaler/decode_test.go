@@ -13,7 +13,8 @@ import (
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 )
 
-// decodeNow is 23:00 in Europe/Paris, inside the 19:00-07:00 fixture window.
+// decodeNow is 23:00 in Europe/Paris, inside the 19:00-00:00 fixture window
+// (an endTime of 00:00 is the end of the day).
 const (
 	periodNight            = "night"
 	keyName                = "name"
@@ -43,7 +44,7 @@ const (
 	detailScaledToZero     = "scaled to 0"
 	timezoneEuropeParis    = "Europe/Paris"
 	periodStartEvening     = "19:00"
-	periodEndMorning       = "07:00"
+	periodEndMidnight      = "00:00"
 	fixedStartTime         = "2026-12-19 00:00:00"
 	fixedEndTime           = "2026-12-20 00:00:00"
 	keyConfig              = "config"
@@ -204,13 +205,13 @@ func TestDecodeSpecSummaryAndSchedule(t *testing.T) {
 	}
 	p := view.Periods[0]
 	if !p.Recurring || p.Type != domainscaler.PeriodDown || p.Name != periodNight || p.Timezone != timezoneEuropeParis ||
-		p.Start != periodStartEvening || p.End != periodEndMorning || fmt.Sprint(p.Days) != "[all]" {
+		p.Start != periodStartEvening || p.End != periodEndMidnight || fmt.Sprint(p.Days) != "[all]" {
 		t.Errorf("period window = %+v", p)
 	}
 	if !view.InWindow {
 		t.Error("InWindow = false, want true")
 	}
-	wantNext := time.Date(2026, time.December, 20, 6, 0, 0, 0, time.UTC)
+	wantNext := time.Date(2026, time.December, 19, 22, 59, 59, 0, time.UTC) // 23:59:59 Paris
 	if !view.NextTransition.Equal(wantNext) {
 		t.Errorf("NextTransition = %v, want %v", view.NextTransition, wantNext)
 	}
@@ -379,7 +380,7 @@ func TestDecodeFlowWithoutCurrentPeriodUsesSchedule(t *testing.T) {
 			keyPeriods: []any{map[string]any{
 				keyType: domainscaler.PeriodDown, keyName: periodNight,
 				keyTime: map[string]any{"recurring": map[string]any{
-					"days": []any{"all"}, keyStartTime: periodStartEvening, keyEndTime: periodEndMorning,
+					"days": []any{"all"}, keyStartTime: periodStartEvening, keyEndTime: periodEndMidnight,
 					keyTimezone: timezoneEuropeParis,
 				}},
 			}},
