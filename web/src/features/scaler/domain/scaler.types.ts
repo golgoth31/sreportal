@@ -106,6 +106,26 @@ function isIdlePeriodName(periodName: string): boolean {
   return name === "" || name === "noaction";
 }
 
+/** An empty IANA zone means UTC. */
+function zoneOrUtc(timeZone: string): string {
+  return timeZone.trim() || "UTC";
+}
+
+function stepsLabel(count: number): string {
+  return `${count} step${count === 1 ? "" : "s"}`;
+}
+
+/** A Flow scaler orchestrates steps instead of targeting resources. */
+export function isFlowScaler(scaler: Scaler): boolean {
+  return scaler.kind === "Flow" || scaler.steps.length > 0;
+}
+
+/** The period named by `periodName`, unless the scaler is idle. */
+function currentPeriod(scaler: Scaler): ScalerPeriod | undefined {
+  if (isIdlePeriodName(scaler.periodName)) return undefined;
+  return scaler.periods.find((period) => period.name === scaler.periodName);
+}
+
 function localDateKey(date: Date, timeZone: string): string {
   try {
     return date.toLocaleDateString("en-CA", { timeZone });
@@ -123,13 +143,8 @@ function localDateKey(date: Date, timeZone: string): string {
  * formatters, which fall back to UTC.
  */
 export function scalerClockTimeZone(scaler: Scaler): string {
-  const current = scaler.periods.find(
-    (period) => period.name === scaler.periodName,
-  );
-  if (current && !isIdlePeriodName(scaler.periodName)) {
-    return current.timezone.trim() || "UTC";
-  }
-  return scaler.nextTransitionTimezone.trim() || "UTC";
+  const current = currentPeriod(scaler);
+  return zoneOrUtc(current ? current.timezone : scaler.nextTransitionTimezone);
 }
 
 /** Format the next change with weekday, and the date when it is not today. */
@@ -141,7 +156,7 @@ export function formatNextChange(
   const clock = formatClock(iso, timeZone);
   if (!clock) return "";
   const date = new Date(iso);
-  const zone = timeZone.trim() || "UTC";
+  const zone = zoneOrUtc(timeZone);
   const labels = (tz: string) => ({
     weekday: date.toLocaleDateString("en-GB", { weekday: "short", timeZone: tz }),
     dayMonth: date.toLocaleDateString("en-GB", {
@@ -157,36 +172,64 @@ export function formatNextChange(
     parts = labels("UTC");
   }
   const { weekday, dayMonth } = parts;
-  if (localDateKey(date, zone) === localDateKey(now, zone)) {
+  if (isSameClockDay(iso, zone, now)) {
     return `${weekday} ${clock}`;
   }
   return `${weekday} ${dayMonth} ${clock}`;
 }
 
-function periodZone(period: ScalerPeriod): string {
-  return period.timezone.trim() || "UTC";
+/**
+ * Clock at which the period becomes active. A reversed recurring period is
+ * active outside its window, so it is entered at its end clock. A fixed
+ * window ignores Reverse.
+ */
+function periodEntryClock(period: ScalerPeriod): string {
+  return period.recurring && period.reverse ? period.end : period.start;
 }
 
-function periodStartMatches(period: ScalerPeriod, iso: string): boolean {
-  if (!iso || !period.start) return false;
-  return formatClock(iso, periodZone(period)) === period.start;
+function weekdayKey(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  const format = (tz: string) =>
+    date.toLocaleDateString("en-US", { weekday: "short", timeZone: tz });
+  try {
+    return format(timeZone).slice(0, 3).toLowerCase();
+  } catch {
+    return format("UTC").slice(0, 3).toLowerCase();
+  }
 }
 
+/** Days match on their first 3 lowercase letters, as on the server. */
+function periodRunsOn(period: ScalerPeriod, iso: string): boolean {
+  if (!period.recurring) return true;
+  if (period.days.length === 0) return true;
+  const day = weekdayKey(iso, zoneOrUtc(period.timezone));
+  return period.days.some((d) => {
+    const key = d.trim().slice(0, 3).toLowerCase();
+    return key === "all" || key === day;
+  });
+}
+
+function periodEntryMatches(period: ScalerPeriod, iso: string): boolean {
+  const clock = periodEntryClock(period);
+  if (!iso || !clock) return false;
+  if (formatClock(iso, zoneOrUtc(period.timezone)) !== clock) return false;
+  return periodRunsOn(period, iso);
+}
+
+/**
+ * Period entered at the next transition. Undefined when no period, or more
+ * than one, starts at that instant: the verb would be a guess.
+ */
 function upcomingPeriod(scaler: Scaler): ScalerPeriod | undefined {
   if (!scaler.nextTransition) return undefined;
-  return scaler.periods.find((period) =>
-    periodStartMatches(period, scaler.nextTransition),
+  const matches = scaler.periods.filter((period) =>
+    periodEntryMatches(period, scaler.nextTransition),
   );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function contextPeriod(scaler: Scaler): ScalerPeriod | undefined {
-  if (!isIdlePeriodName(scaler.periodName)) {
-    const current = scaler.periods.find(
-      (period) => period.name === scaler.periodName,
-    );
-    if (current) return current;
-  }
-  return upcomingPeriod(scaler) ?? scaler.periods[0];
+  return currentPeriod(scaler) ?? upcomingPeriod(scaler) ?? scaler.periods[0];
 }
 
 function nextChangeVerb(scaler: Scaler): string {
@@ -202,7 +245,7 @@ function nextChangeVerb(scaler: Scaler): string {
 function isSameClockDay(iso: string, timeZone: string, now: Date): boolean {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return false;
-  const zone = timeZone.trim() || "UTC";
+  const zone = zoneOrUtc(timeZone);
   return localDateKey(date, zone) === localDateKey(now, zone);
 }
 
@@ -222,30 +265,31 @@ export function formatScalerNextChange(
   return scaler.approximate ? `approx · ${label}` : label;
 }
 
+/** Closed-card counts: failing/total steps for a Flow, ok/failed rows otherwise. */
+export function formatScalerCounts(scaler: Scaler): string {
+  // Server counts are authoritative (a Flow sums its steps).
+  if (!isFlowScaler(scaler)) {
+    return `${scaler.successCount} ok · ${scaler.failedCount} failed`;
+  }
+  const failing = failingStepCount(scaler);
+  return failing > 0
+    ? `${stepsLabel(failing)} failing`
+    : stepsLabel(scaler.steps.length);
+}
+
 /** Closed-card context: kind, targets, window, timezone. */
 export function formatScalerContext(scaler: Scaler): string {
-  const isFlow = scaler.kind === "Flow" || scaler.steps.length > 0;
   const period = contextPeriod(scaler);
-  const window = period
-    ? [
-        period.days.length === 0 || period.days.includes("all")
-          ? "every day"
-          : period.days.join(", "),
-        period.start || period.end ? `${period.start}–${period.end}` : "",
-      ]
-        .filter(Boolean)
-        .join(" ")
-    : "";
   const bits = [
     scaler.kind,
-    isFlow
-      ? `${scaler.steps.length} step${scaler.steps.length === 1 ? "" : "s"}`
+    isFlowScaler(scaler)
+      ? stepsLabel(scaler.steps.length)
       : scaler.resourceTypes.join(", "),
     scaler.namespaces.length > 0
       ? scaler.namespaces.join(", ")
       : [scaler.projectId, scaler.region].filter(Boolean).join(" · "),
-    window,
-    period ? periodZone(period) : "",
+    period ? [periodDays(period), periodClockRange(period)].filter(Boolean).join(" ") : "",
+    period ? zoneOrUtc(period.timezone) : "",
   ];
   return bits.filter(Boolean).join(" · ");
 }
@@ -255,7 +299,7 @@ export function formatClock(iso: string, timeZone = "UTC"): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const zone = timeZone.trim() || "UTC";
+  const zone = zoneOrUtc(timeZone);
   try {
     return date.toLocaleTimeString("en-GB", {
       hour: "2-digit",
@@ -273,13 +317,19 @@ export function formatClock(iso: string, timeZone = "UTC"): string {
   }
 }
 
+function periodDays(period: ScalerPeriod): string {
+  return period.days.length === 0 || period.days.includes("all")
+    ? "every day"
+    : period.days.join(", ");
+}
+
+function periodClockRange(period: ScalerPeriod): string {
+  return period.start || period.end ? `${period.start}–${period.end}` : "";
+}
+
 export function formatPeriodWindow(period: ScalerPeriod): string {
-  const days =
-    period.days.length === 0 || period.days.includes("all")
-      ? "every day"
-      : period.days.join(", ");
-  const window =
-    period.start || period.end ? `${period.start}–${period.end}` : "";
+  const days = periodDays(period);
+  const window = periodClockRange(period);
   const tz = period.timezone || "UTC";
   const bits = [period.name, period.type, tz];
   if (period.recurring) bits.push(days);

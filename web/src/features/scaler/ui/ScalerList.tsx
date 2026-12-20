@@ -17,14 +17,16 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  failingStepCount,
   formatPeriodWindow,
   formatResourceRef,
   formatScalerContext,
+  formatScalerCounts,
   formatScalerNextChange,
+  isFlowScaler,
   scalerStateLabel,
   stepHasFailures,
   type Scaler,
+  type ScalerStateLabel,
   type ScalerResource,
   type ScalerStep,
 } from "../domain/scaler.types";
@@ -85,22 +87,21 @@ export function ScalerList({
   );
 }
 
+const STATE_BADGE_CLASS: Record<ScalerStateLabel, string> = {
+  DOWN: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  UP: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  IDLE: "text-muted-foreground",
+};
+
 function ScalerCard({ scaler }: { scaler: Scaler }) {
   const [open, setOpen] = useState(false);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const state = scalerStateLabel(scaler.periodType);
   const next = formatScalerNextChange(scaler);
   const context = formatScalerContext(scaler);
-  // Server counts are authoritative (a Flow sums its steps).
-  const { successCount, failedCount } = scaler;
-  const failingSteps = failingStepCount(scaler);
-  const isFlow = scaler.kind === "Flow" || scaler.steps.length > 0;
+  const counts = formatScalerCounts(scaler);
+  const isFlow = isFlowScaler(scaler);
   const selected = scaler.steps.find((step) => step.name === selectedStep);
-  const counts = isFlow
-    ? failingSteps > 0
-      ? `${failingSteps} step${failingSteps === 1 ? "" : "s"} failing`
-      : `${scaler.steps.length} step${scaler.steps.length === 1 ? "" : "s"}`
-    : `${successCount} ok · ${failedCount} failed`;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -116,16 +117,7 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                 <span className="font-mono text-sm font-semibold tracking-tight">
                   {scaler.name}
                 </span>
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    state === "DOWN" &&
-                      "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-                    state === "UP" &&
-                      "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-                    state === "IDLE" && "text-muted-foreground",
-                  )}
-                >
+                <Badge variant="outline" className={STATE_BADGE_CLASS[state]}>
                   {state}
                 </Badge>
                 {scaler.dryRun && <Badge variant="secondary">Dry run</Badge>}
@@ -139,9 +131,9 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
                   {counts}
                 </span>
               </div>
-              {context ? (
+              {context && (
                 <p className="text-muted-foreground text-xs font-mono">{context}</p>
-              ) : null}
+              )}
               {scaler.scheduleError && (
                 <p
                   role="alert"
@@ -167,11 +159,11 @@ function ScalerCard({ scaler }: { scaler: Scaler }) {
               )}
             </div>
             <div className="flex items-start gap-2 shrink-0">
-              {next ? (
+              {next && (
                 <span className="text-xs font-mono whitespace-nowrap pt-0.5">
                   {next}
                 </span>
-              ) : null}
+              )}
               <ChevronDownIcon
                 className={cn(
                   "size-4 text-muted-foreground shrink-0 mt-1 transition-transform duration-200",

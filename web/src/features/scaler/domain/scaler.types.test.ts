@@ -221,6 +221,71 @@ describe("formatScalerNextChange", () => {
     );
   });
 
+  it("picks the idle verb from the period running on the transition weekday", () => {
+    const view: Scaler = {
+      ...scaler("noaction", [
+        {
+          ...period("weekday-down", "Europe/Paris"),
+          days: ["mon", "tue", "wed", "thu", "fri"],
+        },
+        {
+          ...period("weekend-up", "Europe/Paris"),
+          type: "up",
+          days: ["Saturday", "Sunday"],
+        },
+      ]),
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-19T19:00:00+01:00",
+    };
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "next up Sat 19 Dec 19:00",
+    );
+  });
+
+  it("drops the idle verb when several periods start at the next transition", () => {
+    const view: Scaler = {
+      ...scaler("noaction", [
+        period("night", "Europe/Paris"),
+        { ...period("evening-up", "Europe/Paris"), type: "up" },
+      ]),
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-17T19:00:00+01:00",
+    };
+    expect(formatScalerNextChange(view, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "19:00",
+    );
+  });
+
+  it("enters a reversed recurring period at its end clock", () => {
+    const reversed: ScalerPeriod = {
+      ...period("office", "Europe/Paris"),
+      start: "08:00",
+      end: "18:00",
+      reverse: true,
+    };
+    const atStart: Scaler = {
+      ...scaler("noaction", [reversed]),
+      periodType: "noaction",
+      periodName: "noaction",
+      inWindow: false,
+      nextTransition: "2026-12-17T08:00:00+01:00",
+    };
+    expect(
+      formatScalerNextChange(atStart, new Date("2026-12-17T06:00:00Z")),
+    ).toBe("08:00");
+    const atEnd: Scaler = {
+      ...atStart,
+      nextTransition: "2026-12-17T18:00:00+01:00",
+    };
+    expect(formatScalerNextChange(atEnd, new Date("2026-12-17T12:00:00Z"))).toBe(
+      "next down 18:00",
+    );
+  });
+
   it("keeps the clock with no verb when the idle next start cannot be derived", () => {
     const view: Scaler = {
       ...scaler("noaction", [period("night", "Europe/Paris")]),
