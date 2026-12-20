@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.40.1](https://github.com/golgoth31/sreportal/compare/v1.40.0...v1.40.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/kubecloudscaler/kubecloudscaler to v1.13.3 ([#413](https://github.com/golgoth31/sreportal/issues/413)) ([49795a7](https://github.com/golgoth31/sreportal/commit/49795a71d29ef684eab0a24bcb6c49a585aa7aad))
+* **scaler:** embed IANA timezone data ([#411](https://github.com/golgoth31/sreportal/issues/411)) ([7699bf6](https://github.com/golgoth31/sreportal/commit/7699bf6ac8a9d593707150d4d6c8c19bb18d12a8))
+
 ## [1.40.0](https://github.com/golgoth31/sreportal/compare/v1.39.1...v1.40.0) (2026-12-20)
 
 
