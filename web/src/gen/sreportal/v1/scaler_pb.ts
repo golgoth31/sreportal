@@ -316,7 +316,8 @@ export type ScalerPeriod = Message<"sreportal.v1.ScalerPeriod"> & {
   recurring: boolean;
 
   /**
-   * days holds "mon".."sun" or "all"; empty means every day.
+   * days holds day names, read on their first 3 letters ("mon", "Monday"),
+   * or "all". An empty list matches no day.
    *
    * @generated from field: repeated string days = 5;
    */
