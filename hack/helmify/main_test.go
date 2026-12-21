@@ -1,13 +1,9 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestInjectAuthBlock_WhenAbsent_AppendsBlock(t *testing.T) {
@@ -286,112 +282,4 @@ func TestDedupeSelectorLabels_WhenTemplateHasNoSelectorLabels_ReturnsUnchanged(t
 	got := dedupeSelectorLabels(input)
 
 	assert.Equal(t, input, got)
-}
-
-func TestInjectUIModeEnv_WhenAbsent_AppendsClassicDefault(t *testing.T) {
-	input := `        - name: SREPORTAL_CONTROLLER_SA
-          value: system:serviceaccount:{{ .Release.Namespace }}:{{ include "helm.serviceAccountName" . }}`
-
-	got, err := injectUIModeEnv(input)
-	require.NoError(t, err)
-
-	assert.Contains(t, got, "- name: SREPORTAL_UI")
-	assert.Contains(t, got, `{{ .Values.ui | default "classic" | quote }}`)
-}
-
-func TestInjectUIModeEnv_WhenAlreadyPresent_ReturnsUnchanged(t *testing.T) {
-	input := `        - name: SREPORTAL_UI
-          value: {{ .Values.ui | default "classic" | quote }}`
-
-	got, err := injectUIModeEnv(input)
-	require.NoError(t, err)
-
-	assert.Equal(t, input, got)
-}
-
-func TestInjectUIModeEnv_WhenLiteralClassic_ReplacesWithHelmValue(t *testing.T) {
-	input := `        - name: SREPORTAL_UI
-          value: classic`
-
-	got, err := injectUIModeEnv(input)
-	require.NoError(t, err)
-
-	assert.Contains(t, got, `{{ .Values.ui | default "classic" | quote }}`)
-	assert.NotContains(t, got, "value: classic")
-}
-
-func TestInjectUIModeEnv_WhenHelmifyGenerated_ReplacesWithUIValue(t *testing.T) {
-	input := `        - name: SREPORTAL_UI
-          value: {{ quote .Values.controllerManager.manager.env.sreportalUi }}`
-
-	got, err := injectUIModeEnv(input)
-	require.NoError(t, err)
-
-	assert.Contains(t, got, `{{ .Values.ui | default "classic" | quote }}`)
-	assert.NotContains(t, got, "controllerManager.manager.env.sreportalUi")
-}
-
-func TestInjectUIModeValue_WhenAbsent_AppendsClassic(t *testing.T) {
-	input := "kubernetesClusterDomain: cluster.local\n"
-
-	got := injectUIModeValue(input)
-
-	assert.Contains(t, got, "ui: classic\n")
-}
-
-func TestInjectUIModeValue_WhenAlreadyPresent_ReturnsUnchanged(t *testing.T) {
-	input := "kubernetesClusterDomain: cluster.local\nui: restyle\n"
-
-	got := injectUIModeValue(input)
-
-	assert.Equal(t, input, got)
-}
-
-func TestInjectUIModeValue_WhenHelmifyEnvPresent_RemovesGeneratedEnv(t *testing.T) {
-	input := "controllerManager:\n  manager:\n    env:\n      sreportalUi: classic\n    image:\n      tag: 1.40.2\n"
-
-	got := injectUIModeValue(input)
-
-	assert.NotContains(t, got, "sreportalUi: classic")
-	assert.Contains(t, got, "ui: classic\n")
-}
-
-func TestInjectUIModeEnv_WhenNoAnchor_ReturnsError(t *testing.T) {
-	input := `        - name: SOMETHING_ELSE
-          value: x`
-
-	_, err := injectUIModeEnv(input)
-
-	assert.ErrorIs(t, err, errUIModeAnchorNotFound)
-}
-
-func TestInjectUIModeEnv_WhenHandEdited_ReturnsUnchanged(t *testing.T) {
-	input := `        - name: SREPORTAL_UI
-          value: restyle`
-
-	got, err := injectUIModeEnv(input)
-	require.NoError(t, err)
-
-	assert.Equal(t, input, got)
-}
-
-func TestPatchFileE_TransformError_LeavesFileUnchanged(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "deployment.yaml")
-	original := "        - name: SOMETHING_ELSE\n          value: x\n"
-	require.NoError(t, os.WriteFile(path, []byte(original), 0o644))
-
-	err := patchFileE(path, injectUIModeEnv)
-
-	require.ErrorIs(t, err, errUIModeAnchorNotFound)
-	assert.Contains(t, err.Error(), path)
-	data, readErr := os.ReadFile(path)
-	require.NoError(t, readErr)
-	assert.Equal(t, original, string(data))
-}
-
-func TestInjectUIModeValue_RunTwice_IsIdempotent(t *testing.T) {
-	once := injectUIModeValue("kubernetesClusterDomain: cluster.local\n")
-
-	assert.Equal(t, once, injectUIModeValue(once))
-	assert.Equal(t, 1, strings.Count(once, "\nui: classic\n"))
 }
