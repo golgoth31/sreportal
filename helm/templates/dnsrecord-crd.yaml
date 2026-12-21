@@ -280,6 +280,36 @@ spec:
                 items:
                   description: DNSRecordEntry is a single manual DNS entry.
                   properties:
+                    bookmark:
+                      description: |-
+                        bookmark declares this FQDN as a DNS Links bookmark card.
+                        Set by the DNS controller for origin=auto entries from source annotations;
+                        may be set directly on manual entries.
+                      properties:
+                        enabled:
+                          description: enabled marks the entry as a bookmark. Only true
+                            shows a card.
+                          type: boolean
+                        icon:
+                          description: icon is the selfh.st icon slug (lowercase).
+                          type: string
+                        path:
+                          description: path is the URL path. Empty defaults to /.
+                          type: string
+                        port:
+                          description: port is the URL port. Zero omits the port (scheme
+                            default).
+                          format: int32
+                          maximum: 65535
+                          minimum: 1
+                          type: integer
+                        scheme:
+                          description: scheme is the URL scheme. Empty defaults to https.
+                          enum:
+                          - http
+                          - https
+                          type: string
+                      type: object
                     description:
                       type: string
                     fqdn:

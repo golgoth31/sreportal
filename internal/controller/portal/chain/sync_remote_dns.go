@@ -200,6 +200,14 @@ func fqdnViewsFromRemoteGroups(groups []sreportalv1alpha1.FQDNGroupStatus, porta
 				)
 				view.OriginRef = &ref
 			}
+			if fqdn.Bookmark != nil {
+				view.Bookmark = &domaindns.Bookmark{
+					Scheme: fqdn.Bookmark.Scheme,
+					Port:   int(fqdn.Bookmark.Port),
+					Path:   fqdn.Bookmark.Path,
+					Icon:   fqdn.Bookmark.Icon,
+				}
+			}
 			seen[key] = &view
 		}
 	}

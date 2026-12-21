@@ -10,8 +10,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { cn } from "@/lib/utils";
-import { hasSyncStatus, isSynced } from "../domain/dns.types";
-import type { Fqdn } from "../domain/dns.types";
+import { fqdnHref, hasSyncStatus, isSynced, type Fqdn } from "../domain/dns.types";
 
 interface FqdnCardProps {
   fqdn: Fqdn;
@@ -54,7 +53,7 @@ export function FqdnCard({ fqdn }: FqdnCardProps) {
       </TableCell>
       <TableCell className="font-mono text-[13px]">
         <a
-          href={`https://${fqdn.name}`}
+          href={fqdnHref(fqdn)}
           target="_blank"
           rel="noopener noreferrer"
           className="text-foreground hover:text-primary font-mono font-medium hover:underline underline-offset-4 decoration-primary/40 truncate block min-w-0 transition-colors"

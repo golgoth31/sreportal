@@ -166,6 +166,24 @@ type FQDNStatus struct {
 	// that produced this FQDN via external-dns. Not set for manual entries.
 	// +optional
 	OriginRef *OriginResourceRef `json:"originRef,omitempty"`
+
+	// bookmark is set when the FQDN is declared as a DNS Links bookmark.
+	// +optional
+	Bookmark *BookmarkStatus `json:"bookmark,omitempty"`
+}
+
+// BookmarkStatus is the remote-sync projection of an FQDN bookmark.
+type BookmarkStatus struct {
+	// +optional
+	Scheme string `json:"scheme,omitempty"`
+	// +optional
+	Port int32 `json:"port,omitempty"`
+	// +optional
+	Path string `json:"path,omitempty"`
+	// +optional
+	Icon string `json:"icon,omitempty"`
+	// +optional
+	URL string `json:"url,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -227,3 +227,32 @@ func TestMaterialiseEntriesHandler_ReinjectsOriginRef(t *testing.T) {
 	g.Expect(noOrigin.Status.Endpoints[0].Labels).NotTo(HaveKey("resource"))
 	g.Expect(noOrigin.Status.EndpointsHash).To(Equal(hashWithOrigin), "OriginRef must not affect the endpoints hash")
 }
+
+func TestMaterialiseEntriesHandler_ReinjectsBookmarkLabels(t *testing.T) {
+	g := NewWithT(t)
+
+	record := &v1alpha2.DNSRecord{
+		Name: "manual-bookmark", Namespace: tNsDefault,
+		Spec: v1alpha2.DNSRecordSpec{
+			Origin:    v1alpha2.DNSRecordOriginManual,
+			PortalRef: tPortalMain,
+			Entries: []v1alpha2.DNSRecordEntry{
+				{
+					FQDN: "vault.example.com", RecordType: "A", Targets: []string{tIP1234},
+					Bookmark: &v1alpha2.BookmarkSpec{
+						Enabled: true, Scheme: "https", Port: 8200, Path: "/ui", Icon: "vault",
+					},
+				},
+			},
+		},
+	}
+	rc := &reconciler.ReconcileContext[*v1alpha2.DNSRecord, chain.ChainData]{Resource: record}
+	h := chain.NewMaterialiseEntriesHandler(nil)
+	g.Expect(h.Handle(context.Background(), rc)).To(Succeed())
+	g.Expect(record.Status.Endpoints).To(HaveLen(1))
+	labels := record.Status.Endpoints[0].Labels
+	g.Expect(labels["sreportal.io/bookmark"]).To(Equal("true"))
+	g.Expect(labels["sreportal.io/bookmark-port"]).To(Equal("8200"))
+	g.Expect(labels["sreportal.io/bookmark-path"]).To(Equal("/ui"))
+	g.Expect(labels["sreportal.io/bookmark-icon"]).To(Equal("vault"))
+}

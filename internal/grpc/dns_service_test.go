@@ -132,6 +132,32 @@ func TestListFQDNs_OriginRef_IsPopulated(t *testing.T) {
 	assert.Equal(t, "api-svc", apiFQDN.OriginRef.Name)
 }
 
+func TestListFQDNs_Bookmark_IsPopulated(t *testing.T) {
+	store := dnsstore.NewFQDNStore()
+	ctx := context.Background()
+	err := store.Replace(ctx, "default/test-dns", tPortalMain, []domaindns.FQDNView{
+		{
+			Name: "grafana.example.com", Source: domaindns.SourceExternalDNS,
+			Groups: []string{"Observability"}, RecordType: "A",
+			Targets: []string{"10.0.0.9"}, LastSeen: time.Now(),
+			Portals: []string{tPortalMain}, Namespace: tNsDefault,
+			Bookmark: &domaindns.Bookmark{Scheme: "https", Port: 8443, Path: "/login", Icon: "grafana"},
+		},
+	})
+	require.NoError(t, err)
+
+	svc := svcgrpc.NewDNSService(store, nil)
+	resp, err := svc.ListFQDNs(ctx, &dnsv1.ListFQDNsRequest{})
+	require.NoError(t, err)
+	require.Len(t, resp.Fqdns, 1)
+	require.NotNil(t, resp.Fqdns[0].Bookmark)
+	assert.Equal(t, "https", resp.Fqdns[0].Bookmark.Scheme)
+	assert.Equal(t, int32(8443), resp.Fqdns[0].Bookmark.Port)
+	assert.Equal(t, "/login", resp.Fqdns[0].Bookmark.Path)
+	assert.Equal(t, "grafana", resp.Fqdns[0].Bookmark.Icon)
+	assert.Equal(t, "https://grafana.example.com:8443/login", resp.Fqdns[0].Bookmark.Url)
+}
+
 func TestListFQDNs_OriginRef_IsNil_ForManualEntries(t *testing.T) {
 	store := seedFQDNStore(t)
 	svc := svcgrpc.NewDNSService(store, nil)

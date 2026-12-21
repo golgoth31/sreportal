@@ -4,6 +4,7 @@ package chain
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -83,6 +84,12 @@ func (h *MaterialiseEntriesHandler) Handle(ctx context.Context, rc *reconciler.R
 				labels = map[string]string{}
 			}
 			labels[endpoint.ResourceLabelKey] = e.OriginRef
+		}
+		if bmLabels := adapter.BookmarkLabelsFromSpec(e.Bookmark, e.FQDN, rt); len(bmLabels) > 0 {
+			if labels == nil {
+				labels = map[string]string{}
+			}
+			maps.Copy(labels, bmLabels)
 		}
 
 		endpoints = append(endpoints, v1alpha2.EndpointStatus{

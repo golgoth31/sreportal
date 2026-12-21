@@ -1019,6 +1019,26 @@ var _ = Describe("EnrichEndpointLabels with component annotations", func() {
 	})
 })
 
+var _ = Describe("EnrichEndpointLabels with bookmark annotations", func() {
+	It("should propagate bookmark annotations from K8s resource to endpoint", func() {
+		ep := newTestEndpoint(tFQDNAPI)
+		annotations := map[string]string{
+			BookmarkAnnotationKey:       annotationValueTrue,
+			BookmarkSchemeAnnotationKey: tBookmarkHTTPS,
+			BookmarkPortAnnotationKey:   "8443",
+			BookmarkPathAnnotationKey:   "/login",
+			BookmarkIconAnnotationKey:   "grafana",
+		}
+		EnrichEndpointLabels(ep, annotations)
+
+		Expect(ep.Labels[BookmarkAnnotationKey]).To(Equal(annotationValueTrue))
+		Expect(ep.Labels[BookmarkSchemeAnnotationKey]).To(Equal(tBookmarkHTTPS))
+		Expect(ep.Labels[BookmarkPortAnnotationKey]).To(Equal("8443"))
+		Expect(ep.Labels[BookmarkPathAnnotationKey]).To(Equal("/login"))
+		Expect(ep.Labels[BookmarkIconAnnotationKey]).To(Equal("grafana"))
+	})
+})
+
 // Benchmarks — these are standard Go benchmarks (not Ginkgo), placed in the
 // same package test file so they can reuse the helper constructors below.
 

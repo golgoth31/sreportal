@@ -86,6 +86,38 @@ type DNSRecordEntry struct {
 	// Set by the DNS controller for origin=auto entries; empty for manual.
 	// +optional
 	OriginRef string `json:"originRef,omitempty"`
+
+	// bookmark declares this FQDN as a DNS Links bookmark card.
+	// Set by the DNS controller for origin=auto entries from source annotations;
+	// may be set directly on manual entries.
+	// +optional
+	Bookmark *BookmarkSpec `json:"bookmark,omitempty"`
+}
+
+// BookmarkSpec is the per-entry bookmark declaration for DNS Links cards.
+type BookmarkSpec struct {
+	// enabled marks the entry as a bookmark. Only true shows a card.
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+
+	// scheme is the URL scheme. Empty defaults to https.
+	// +kubebuilder:validation:Enum=http;https
+	// +optional
+	Scheme string `json:"scheme,omitempty"`
+
+	// port is the URL port. Zero omits the port (scheme default).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +optional
+	Port int32 `json:"port,omitempty"`
+
+	// path is the URL path. Empty defaults to /.
+	// +optional
+	Path string `json:"path,omitempty"`
+
+	// icon is the selfh.st icon slug (lowercase).
+	// +optional
+	Icon string `json:"icon,omitempty"`
 }
 
 // DNSRecordStatus defines the observed state of DNSRecord (v1alpha2).

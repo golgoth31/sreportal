@@ -133,6 +133,42 @@ var _ = Describe("DNSRecordToFQDNViews", func() {
 		})
 	})
 
+	Context("with bookmark labels", func() {
+		It("should project a sanitized bookmark onto FQDNView", func() {
+			record := &v1alpha2.DNSRecord{
+				Name: "bookmark-record", Namespace: tNsDefault,
+				Spec: v1alpha2.DNSRecordSpec{
+					Origin:     v1alpha2.DNSRecordOriginAuto,
+					SourceType: tSrcService,
+					PortalRef:  tPortalMain,
+				},
+				Status: v1alpha2.DNSRecordStatus{
+					Endpoints: []v1alpha2.EndpointStatus{
+						{
+							DNSName:    "grafana.example.com",
+							RecordType: "A",
+							Targets:    []string{"10.0.0.1"},
+							LastSeen:   metav1.Now(),
+							Labels: map[string]string{
+								"sreportal.io/bookmark":      "true",
+								"sreportal.io/bookmark-icon": "grafana",
+								"sreportal.io/bookmark-path": "/login",
+							},
+						},
+					},
+				},
+			}
+
+			views := DNSRecordToFQDNViews(record, nil)
+
+			Expect(views).To(HaveLen(1))
+			Expect(views[0].Bookmark).NotTo(BeNil())
+			Expect(views[0].Bookmark.Icon).To(Equal("grafana"))
+			Expect(views[0].Bookmark.Path).To(Equal("/login"))
+			Expect(views[0].Bookmark.URL("grafana.example.com")).To(Equal("https://grafana.example.com/login"))
+		})
+	})
+
 	Context("with group mapping config", func() {
 		It("should apply group mapping from config", func() {
 			record := &v1alpha2.DNSRecord{

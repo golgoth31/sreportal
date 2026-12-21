@@ -101,6 +101,66 @@ spec:
 
 Only the value `"true"` activates the ignore behavior. Any other value (including `"false"`) is treated as not ignored.
 
+## `sreportal.io/bookmark`
+
+Declares a discovered FQDN as a DNS Links bookmark. When set to `"true"`, the FQDN appears as a card at the top of the DNS Links page. Any other value is ignored. Optional companion annotations refine the card URL and icon.
+
+| Annotation | Required | Default | Description |
+|---|---|---|---|
+| `sreportal.io/bookmark` | Yes (opt-in) | — | `"true"` shows a bookmark card. |
+| `sreportal.io/bookmark-scheme` | No | `https` | `http` or `https`. |
+| `sreportal.io/bookmark-port` | No | scheme default | TCP port `1`–`65535`. Default ports (`80`/`443`) are omitted from the URL. |
+| `sreportal.io/bookmark-path` | No | `/` | Path starting with `/`. |
+| `sreportal.io/bookmark-icon` | No | generic globe | [selfh.st](https://selfh.st/icons/) icon slug, lowercase (for example `grafana`). |
+
+The card URL is `{scheme}://{fqdn}[:port]{path}`. Invalid optional values fall back to the defaults.
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: "grafana.example.com"
+    sreportal.io/groups: "Observability"
+    sreportal.io/bookmark: "true"
+    sreportal.io/bookmark-icon: "grafana"
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3000
+  selector:
+    app: grafana
+```
+
+This service appears as a Grafana bookmark pointing at `https://grafana.example.com/`.
+
+### Manual DNSRecord entries
+
+`DNSRecord` resources with `origin: manual` have no source object. Set the equivalent `bookmark` field on each entry:
+
+```yaml
+apiVersion: sreportal.io/v1alpha2
+kind: DNSRecord
+metadata:
+  name: bookmarks-manual
+spec:
+  origin: manual
+  portalRef: main
+  entries:
+    - fqdn: vault.example.com
+      groups: [Security]
+      bookmark:
+        enabled: true
+        scheme: https
+        port: 8200
+        path: /ui
+        icon: vault
+```
+
+TXT records are not bookmarkable. Bookmark cards follow the DNS Links search and group filters. The FQDN remains listed in the table, and the table link uses the same bookmark URL.
+
 ## `sreportal.io/component`
 
 Triggers automatic creation of a `Component` CR for the annotated resource. The value is the component **display name** shown on the status page. When this annotation is present on a source resource (Service, Ingress, Gateway route, etc.), the Components Reconciler creates and maintains a Component CR linked to the same portal — see the [Component Flow]({{< relref "flows/component" >}}).

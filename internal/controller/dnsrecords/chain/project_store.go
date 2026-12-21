@@ -25,6 +25,7 @@ import (
 	v1alpha2 "github.com/golgoth31/sreportal/api/v1alpha2"
 	"github.com/golgoth31/sreportal/internal/adapter"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
+	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/reconciler"
 )
 
@@ -80,6 +81,7 @@ func DNSRecordToFQDNViews(
 	}
 
 	groups := adapter.EndpointStatusToGroupsV2(record.Status.Endpoints, groupMapping)
+	bookmarks := bookmarksByEndpoint(record.Status.Endpoints)
 
 	seen := make(map[string]*domaindns.FQDNView)
 
@@ -103,6 +105,7 @@ func DNSRecordToFQDNViews(
 					Portals:     []string{record.Spec.PortalRef},
 					Namespace:   record.Namespace,
 					SyncStatus:  string(fqdn.SyncStatus),
+					Bookmark:    bookmarks[fqdn.FQDN+"/"+fqdn.RecordType],
 				}
 				if fqdn.OriginRef != nil {
 					raw := fqdn.OriginRef.Kind + "/" + fqdn.OriginRef.Namespace + "/" + fqdn.OriginRef.Name
@@ -123,4 +126,19 @@ func DNSRecordToFQDNViews(
 		return views[i].Name < views[j].Name
 	})
 	return views
+}
+
+func bookmarksByEndpoint(endpoints []v1alpha2.EndpointStatus) map[string]*domaindns.Bookmark {
+	out := make(map[string]*domaindns.Bookmark, len(endpoints))
+	logger := log.Default().WithName("dnsrecord")
+	for _, ep := range endpoints {
+		bm, warnings := domaindns.ParseBookmark(ep.Labels, ep.DNSName, ep.RecordType)
+		for _, warning := range warnings {
+			logger.Info(warning)
+		}
+		if bm != nil {
+			out[ep.DNSName+"/"+ep.RecordType] = bm
+		}
+	}
+	return out
 }

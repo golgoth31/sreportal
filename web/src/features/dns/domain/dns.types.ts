@@ -6,6 +6,14 @@ export interface OriginRef {
 
 export type SyncStatus = "sync" | "notavailable" | "notsync" | "";
 
+export interface Bookmark {
+  readonly scheme: string;
+  readonly port: number;
+  readonly path: string;
+  readonly icon: string;
+  readonly url: string;
+}
+
 export interface Fqdn {
   readonly name: string;
   readonly source: string;
@@ -18,6 +26,7 @@ export interface Fqdn {
   readonly originRef?: OriginRef;
   readonly syncStatus: SyncStatus;
   readonly portals: readonly string[];
+  readonly bookmark?: Bookmark;
 }
 
 /** Returns true only when DNS resolution is confirmed in sync. */
@@ -91,4 +100,38 @@ export function groupFqdnsByGroup(
       source,
       fqdns: [...groupFqdns].sort((a, b) => a.name.localeCompare(b.name)),
     }));
+}
+
+const SELFHST_ICON_CDN = "https://cdn.jsdelivr.net/gh/selfhst/icons@main";
+
+/** Unique bookmarked FQDNs, sorted alphabetically by name. */
+export function selectBookmarks(fqdns: readonly Fqdn[]): Fqdn[] {
+  const seen = new Set<string>();
+  const bookmarks: Fqdn[] = [];
+  for (const fqdn of [...fqdns].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!fqdn.bookmark || seen.has(fqdn.name)) {
+      continue;
+    }
+    seen.add(fqdn.name);
+    bookmarks.push(fqdn);
+  }
+  return bookmarks;
+}
+
+/** Bookmark URL when declared, otherwise the default HTTPS FQDN link. */
+export function fqdnHref(fqdn: Fqdn): string {
+  return fqdn.bookmark?.url || `https://${fqdn.name}`;
+}
+
+/** Card title: description when set, otherwise the first DNS label. */
+export function bookmarkTitle(fqdn: Fqdn): string {
+  if (fqdn.description) {
+    return fqdn.description;
+  }
+  return fqdn.name.split(".")[0] ?? fqdn.name;
+}
+
+/** selfh.st icon URL for a slug. */
+export function bookmarkIconUrl(icon: string, format: "svg" | "png"): string {
+  return `${SELFHST_ICON_CDN}/${format}/${icon}.${format}`;
 }

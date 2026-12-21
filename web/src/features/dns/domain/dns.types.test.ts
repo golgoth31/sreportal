@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  bookmarkIconUrl,
+  bookmarkTitle,
   extractGroupNames,
   filterFqdns,
+  fqdnHref,
   groupFqdnsByGroup,
   hasSyncStatus,
   isSynced,
+  selectBookmarks,
   type Fqdn,
 } from "./dns.types";
 
@@ -22,6 +26,7 @@ function fqdn(overrides: Partial<Fqdn> & Pick<Fqdn, "name">): Fqdn {
     originRef: overrides.originRef,
     syncStatus: overrides.syncStatus ?? "",
     portals: overrides.portals ?? [],
+    bookmark: overrides.bookmark,
   };
 }
 
@@ -83,6 +88,72 @@ describe("filterFqdns", () => {
   it("returns empty when group does not match", () => {
     const out = filterFqdns(items, "", "staging");
     expect(out).toHaveLength(0);
+  });
+});
+
+describe("bookmarks", () => {
+  it("selects unique bookmarked FQDNs sorted by name", () => {
+    const items = [
+      fqdn({
+        name: "web.example.com",
+        bookmark: {
+          scheme: "https",
+          port: 0,
+          path: "/",
+          icon: "",
+          url: "https://web.example.com/",
+        },
+      }),
+      fqdn({ name: "api.example.com" }),
+      fqdn({
+        name: "grafana.example.com",
+        groups: ["obs", "infra"],
+        bookmark: {
+          scheme: "https",
+          port: 0,
+          path: "/",
+          icon: "grafana",
+          url: "https://grafana.example.com/",
+        },
+      }),
+    ];
+    expect(selectBookmarks(items).map((f) => f.name)).toEqual([
+      "grafana.example.com",
+      "web.example.com",
+    ]);
+  });
+
+  it("uses the bookmark URL when present", () => {
+    expect(
+      fqdnHref(
+        fqdn({
+          name: "prometheus.example.com",
+          bookmark: {
+            scheme: "http",
+            port: 9090,
+            path: "/",
+            icon: "prometheus",
+            url: "http://prometheus.example.com:9090/",
+          },
+        }),
+      ),
+    ).toBe("http://prometheus.example.com:9090/");
+    expect(fqdnHref(fqdn({ name: "api.example.com" }))).toBe(
+      "https://api.example.com",
+    );
+  });
+
+  it("prefers description then the first DNS label as the card title", () => {
+    expect(
+      bookmarkTitle(fqdn({ name: "grafana.example.com", description: "Grafana" })),
+    ).toBe("Grafana");
+    expect(bookmarkTitle(fqdn({ name: "grafana.example.com" }))).toBe("grafana");
+  });
+
+  it("builds the selfh.st CDN URL from the icon slug", () => {
+    expect(bookmarkIconUrl("grafana", "svg")).toBe(
+      "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/grafana.svg",
+    );
   });
 });
 

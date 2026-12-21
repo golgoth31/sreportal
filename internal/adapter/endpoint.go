@@ -68,6 +68,17 @@ const (
 	// Defaults to "operational" when absent.
 	ComponentStatusAnnotationKey = "sreportal.io/component-status"
 
+	// BookmarkAnnotationKey opts an FQDN into the DNS Links bookmark cards.
+	BookmarkAnnotationKey = "sreportal.io/bookmark"
+	// BookmarkSchemeAnnotationKey sets the bookmark URL scheme.
+	BookmarkSchemeAnnotationKey = "sreportal.io/bookmark-scheme"
+	// BookmarkPortAnnotationKey sets the bookmark URL port.
+	BookmarkPortAnnotationKey = "sreportal.io/bookmark-port"
+	// BookmarkPathAnnotationKey sets the bookmark URL path.
+	BookmarkPathAnnotationKey = "sreportal.io/bookmark-path"
+	// BookmarkIconAnnotationKey sets the selfh.st icon slug.
+	BookmarkIconAnnotationKey = "sreportal.io/bookmark-icon"
+
 	// ManagedByLabelKey marks auto-created Component CRs so orphan cleanup
 	// only deletes components that were created by the same controller.
 	ManagedByLabelKey = "sreportal.io/managed-by"
@@ -100,6 +111,11 @@ var SreportalAnnotations = []string{
 	ComponentDescriptionAnnotationKey,
 	ComponentLinkAnnotationKey,
 	ComponentStatusAnnotationKey,
+	BookmarkAnnotationKey,
+	BookmarkSchemeAnnotationKey,
+	BookmarkPortAnnotationKey,
+	BookmarkPathAnnotationKey,
+	BookmarkIconAnnotationKey,
 }
 
 // ComponentAnnotations holds the component metadata extracted from annotations.

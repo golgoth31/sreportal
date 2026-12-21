@@ -58,6 +58,30 @@ describe("Fqdn dense table", () => {
     expect(within(table).getByRole("link", { name: /web\.example\.com/i })).toBeInTheDocument();
   });
 
+  it("uses the bookmark URL on the FQDN row link", () => {
+    const bookmarked: Fqdn = {
+      ...fqdn,
+      bookmark: {
+        scheme: "http",
+        port: 9090,
+        path: "/",
+        icon: "prometheus",
+        url: "http://api.example.com:9090/",
+      },
+    };
+    const { container } = renderWithTooltip(
+      <FqdnGroupList
+        groups={[{ name: "prod", source: "external-dns", fqdns: [bookmarked] }]}
+        isLoading={false}
+        hasFilters={false}
+        onClearFilters={() => {}}
+      />,
+    );
+    expect(
+      within(container).getByRole("link", { name: /api\.example\.com/i }),
+    ).toHaveAttribute("href", "http://api.example.com:9090/");
+  });
+
   it("puts source info on the source badge trigger", () => {
     const withOrigin: Fqdn = {
       ...fqdn,

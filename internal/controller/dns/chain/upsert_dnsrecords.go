@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/external-dns/endpoint"
 
 	sreportalv1alpha2 "github.com/golgoth31/sreportal/api/v1alpha2"
+	"github.com/golgoth31/sreportal/internal/adapter"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
 	"github.com/golgoth31/sreportal/internal/reconciler"
 	"github.com/golgoth31/sreportal/internal/source/registry"
@@ -140,6 +141,9 @@ func endpointsToEntries(eps []*endpoint.Endpoint) []sreportalv1alpha2.DNSRecordE
 			// winner — so this is unambiguously that winner's resource.
 			if r, rok := e.Labels[endpoint.ResourceLabelKey]; rok {
 				entry.OriginRef = r
+			}
+			if bm := adapter.BookmarkSpecFromLabels(e.Labels, e.DNSName, e.RecordType); bm != nil {
+				entry.Bookmark = bm
 			}
 			byKey[k] = entry
 		}

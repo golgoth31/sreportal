@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file sreportal/v1/dns.proto.
  */
 export const file_sreportal_v1_dns: GenFile = /*@__PURE__*/
-  fileDesc("ChZzcmVwb3J0YWwvdjEvZG5zLnByb3RvEgxzcmVwb3J0YWwudjEifAoQTGlzdEZRRE5zUmVxdWVzdBIRCgluYW1lc3BhY2UYASABKAkSDgoGc291cmNlGAIgASgJEg4KBnNlYXJjaBgDIAEoCRIOCgZwb3J0YWwYBCABKAkSEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAkiYwoRTGlzdEZRRE5zUmVzcG9uc2USIQoFZnFkbnMYASADKAsyEi5zcmVwb3J0YWwudjEuRlFEThIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkSEgoKdG90YWxfc2l6ZRgDIAEoBSJXChJTdHJlYW1GUUROc1JlcXVlc3QSEQoJbmFtZXNwYWNlGAEgASgJEg4KBnBvcnRhbBgCIAEoCRIOCgZzb3VyY2UYAyABKAkSDgoGc2VhcmNoGAQgASgJIl8KE1N0cmVhbUZRRE5zUmVzcG9uc2USJgoEdHlwZRgBIAEoDjIYLnNyZXBvcnRhbC52MS5VcGRhdGVUeXBlEiAKBGZxZG4YAiABKAsyEi5zcmVwb3J0YWwudjEuRlFETiJCChFPcmlnaW5SZXNvdXJjZVJlZhIMCgRraW5kGAEgASgJEhEKCW5hbWVzcGFjZRgCIAEoCRIMCgRuYW1lGAMgASgJItACCgRGUUROEgwKBG5hbWUYASABKAkSDgoGc291cmNlGAIgASgJEg4KBmdyb3VwcxgDIAMoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRITCgtyZWNvcmRfdHlwZRgFIAEoCRIPCgd0YXJnZXRzGAYgAygJEi0KCWxhc3Rfc2VlbhgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASHQoRZG5zX3Jlc291cmNlX25hbWUYCCABKAlCAhgBEiIKFmRuc19yZXNvdXJjZV9uYW1lc3BhY2UYCSABKAlCAhgBEjgKCm9yaWdpbl9yZWYYCiABKAsyHy5zcmVwb3J0YWwudjEuT3JpZ2luUmVzb3VyY2VSZWZIAIgBARITCgtzeW5jX3N0YXR1cxgLIAEoCRIPCgdwb3J0YWxzGAwgAygJQg0KC19vcmlnaW5fcmVmKnMKClVwZGF0ZVR5cGUSGwoXVVBEQVRFX1RZUEVfVU5TUEVDSUZJRUQQABIVChFVUERBVEVfVFlQRV9BRERFRBABEhgKFFVQREFURV9UWVBFX01PRElGSUVEEAISFwoTVVBEQVRFX1RZUEVfREVMRVRFRBADMrABCgpETlNTZXJ2aWNlEkwKCUxpc3RGUUROcxIeLnNyZXBvcnRhbC52MS5MaXN0RlFETnNSZXF1ZXN0Gh8uc3JlcG9ydGFsLnYxLkxpc3RGUUROc1Jlc3BvbnNlElQKC1N0cmVhbUZRRE5zEiAuc3JlcG9ydGFsLnYxLlN0cmVhbUZRRE5zUmVxdWVzdBohLnNyZXBvcnRhbC52MS5TdHJlYW1GUUROc1Jlc3BvbnNlMAFCuAEKEGNvbS5zcmVwb3J0YWwudjFCCERuc1Byb3RvUAFaSWdpdGh1Yi5jb20vZ29sZ290aDMxL3NyZXBvcnRhbC9pbnRlcm5hbC9ncnBjL2dlbi9zcmVwb3J0YWwvdjE7c3JlcG9ydGFsdjGiAgNTWFiqAgxTcmVwb3J0YWwuVjHKAgxTcmVwb3J0YWxcVjHiAhhTcmVwb3J0YWxcVjFcR1BCTWV0YWRhdGHqAg1TcmVwb3J0YWw6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChZzcmVwb3J0YWwvdjEvZG5zLnByb3RvEgxzcmVwb3J0YWwudjEifAoQTGlzdEZRRE5zUmVxdWVzdBIRCgluYW1lc3BhY2UYASABKAkSDgoGc291cmNlGAIgASgJEg4KBnNlYXJjaBgDIAEoCRIOCgZwb3J0YWwYBCABKAkSEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAkiYwoRTGlzdEZRRE5zUmVzcG9uc2USIQoFZnFkbnMYASADKAsyEi5zcmVwb3J0YWwudjEuRlFEThIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkSEgoKdG90YWxfc2l6ZRgDIAEoBSJXChJTdHJlYW1GUUROc1JlcXVlc3QSEQoJbmFtZXNwYWNlGAEgASgJEg4KBnBvcnRhbBgCIAEoCRIOCgZzb3VyY2UYAyABKAkSDgoGc2VhcmNoGAQgASgJIl8KE1N0cmVhbUZRRE5zUmVzcG9uc2USJgoEdHlwZRgBIAEoDjIYLnNyZXBvcnRhbC52MS5VcGRhdGVUeXBlEiAKBGZxZG4YAiABKAsyEi5zcmVwb3J0YWwudjEuRlFETiJCChFPcmlnaW5SZXNvdXJjZVJlZhIMCgRraW5kGAEgASgJEhEKCW5hbWVzcGFjZRgCIAEoCRIMCgRuYW1lGAMgASgJIowDCgRGUUROEgwKBG5hbWUYASABKAkSDgoGc291cmNlGAIgASgJEg4KBmdyb3VwcxgDIAMoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRITCgtyZWNvcmRfdHlwZRgFIAEoCRIPCgd0YXJnZXRzGAYgAygJEi0KCWxhc3Rfc2VlbhgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASHQoRZG5zX3Jlc291cmNlX25hbWUYCCABKAlCAhgBEiIKFmRuc19yZXNvdXJjZV9uYW1lc3BhY2UYCSABKAlCAhgBEjgKCm9yaWdpbl9yZWYYCiABKAsyHy5zcmVwb3J0YWwudjEuT3JpZ2luUmVzb3VyY2VSZWZIAIgBARITCgtzeW5jX3N0YXR1cxgLIAEoCRIPCgdwb3J0YWxzGAwgAygJEi0KCGJvb2ttYXJrGA0gASgLMhYuc3JlcG9ydGFsLnYxLkJvb2ttYXJrSAGIAQFCDQoLX29yaWdpbl9yZWZCCwoJX2Jvb2ttYXJrIlEKCEJvb2ttYXJrEg4KBnNjaGVtZRgBIAEoCRIMCgRwb3J0GAIgASgFEgwKBHBhdGgYAyABKAkSDAoEaWNvbhgEIAEoCRILCgN1cmwYBSABKAkqcwoKVXBkYXRlVHlwZRIbChdVUERBVEVfVFlQRV9VTlNQRUNJRklFRBAAEhUKEVVQREFURV9UWVBFX0FEREVEEAESGAoUVVBEQVRFX1RZUEVfTU9ESUZJRUQQAhIXChNVUERBVEVfVFlQRV9ERUxFVEVEEAMysAEKCkROU1NlcnZpY2USTAoJTGlzdEZRRE5zEh4uc3JlcG9ydGFsLnYxLkxpc3RGUUROc1JlcXVlc3QaHy5zcmVwb3J0YWwudjEuTGlzdEZRRE5zUmVzcG9uc2USVAoLU3RyZWFtRlFETnMSIC5zcmVwb3J0YWwudjEuU3RyZWFtRlFETnNSZXF1ZXN0GiEuc3JlcG9ydGFsLnYxLlN0cmVhbUZRRE5zUmVzcG9uc2UwAUK4AQoQY29tLnNyZXBvcnRhbC52MUIIRG5zUHJvdG9QAVpJZ2l0aHViLmNvbS9nb2xnb3RoMzEvc3JlcG9ydGFsL2ludGVybmFsL2dycGMvZ2VuL3NyZXBvcnRhbC92MTtzcmVwb3J0YWx2MaICA1NYWKoCDFNyZXBvcnRhbC5WMcoCDFNyZXBvcnRhbFxWMeICGFNyZXBvcnRhbFxWMVxHUEJNZXRhZGF0YeoCDVNyZXBvcnRhbDo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * ListFQDNsRequest is the request for listing FQDNs
@@ -310,6 +310,13 @@ export type FQDN = Message<"sreportal.v1.FQDN"> & {
    * @generated from field: repeated string portals = 12;
    */
   portals: string[];
+
+  /**
+   * bookmark is set when the FQDN is declared as a DNS Links bookmark.
+   *
+   * @generated from field: optional sreportal.v1.Bookmark bookmark = 13;
+   */
+  bookmark?: Bookmark | undefined;
 };
 
 /**
@@ -318,6 +325,55 @@ export type FQDN = Message<"sreportal.v1.FQDN"> & {
  */
 export const FQDNSchema: GenMessage<FQDN> = /*@__PURE__*/
   messageDesc(file_sreportal_v1_dns, 5);
+
+/**
+ * Bookmark is an HTTP(S) shortcut for an FQDN, shown as a card on DNS Links.
+ *
+ * @generated from message sreportal.v1.Bookmark
+ */
+export type Bookmark = Message<"sreportal.v1.Bookmark"> & {
+  /**
+   * scheme is http or https.
+   *
+   * @generated from field: string scheme = 1;
+   */
+  scheme: string;
+
+  /**
+   * port is the URL port. Zero means the scheme default (omitted from the URL).
+   *
+   * @generated from field: int32 port = 2;
+   */
+  port: number;
+
+  /**
+   * path is the URL path, always starting with /.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * icon is the selfh.st icon slug. Empty means a generic icon.
+   *
+   * @generated from field: string icon = 4;
+   */
+  icon: string;
+
+  /**
+   * url is the fully built bookmark href.
+   *
+   * @generated from field: string url = 5;
+   */
+  url: string;
+};
+
+/**
+ * Describes the message sreportal.v1.Bookmark.
+ * Use `create(BookmarkSchema)` to create a new message.
+ */
+export const BookmarkSchema: GenMessage<Bookmark> = /*@__PURE__*/
+  messageDesc(file_sreportal_v1_dns, 6);
 
 /**
  * UpdateType represents the type of update

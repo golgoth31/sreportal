@@ -81,7 +81,7 @@ This guarantees the collector never under-discovers relative to what any single 
 
 ### Enrichment
 
-Every resolved endpoint gets the external-dns `resource` label (`kind/namespace/name`) filled in if the resolver didn't already set one, and has its `sreportal.io/*` annotations folded onto its labels via the shared enrichment helper (`adapter.EnrichEndpointLabels`) — see [Annotations]({{< relref "../annotations" >}}). On the auto-discovery path, only `sreportal.io/groups` is consumed downstream (it survives into `DNSRecordEntry.Groups` for UI grouping); the component-related annotations are read separately by the Components Reconciler from the same store.
+Every resolved endpoint gets the external-dns `resource` label (`kind/namespace/name`) filled in if the resolver didn't already set one, and has its `sreportal.io/*` annotations folded onto its labels via the shared enrichment helper (`adapter.EnrichEndpointLabels`) — see [Annotations]({{< relref "../annotations" >}}). On the auto-discovery path, `sreportal.io/groups` and `sreportal.io/bookmark*` survive into `DNSRecordEntry` for UI grouping and bookmark cards; the component-related annotations are read separately by the Components Reconciler from the same store.
 
 ## From the store to the UI
 

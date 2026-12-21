@@ -221,6 +221,15 @@ func fqdnViewToProto(v domaindns.FQDNView) *dnsv1.FQDN {
 			Name:      v.OriginRef.Name(),
 		}
 	}
+	if v.Bookmark != nil {
+		f.Bookmark = &dnsv1.Bookmark{
+			Scheme: v.Bookmark.Scheme,
+			Port:   int32(v.Bookmark.Port),
+			Path:   v.Bookmark.Path,
+			Icon:   v.Bookmark.Icon,
+			Url:    v.Bookmark.URL(v.Name),
+		}
+	}
 	return f
 }
 
@@ -256,7 +265,14 @@ func fqdnEqual(a, b *dnsv1.FQDN) bool {
 			return false
 		}
 	}
-	return true
+	return bookmarkEqual(a.Bookmark, b.Bookmark)
+}
+
+func bookmarkEqual(a, b *dnsv1.Bookmark) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Scheme == b.Scheme && a.Port == b.Port && a.Path == b.Path && a.Icon == b.Icon && a.Url == b.Url
 }
 
 // decodePageToken decodes an opaque page cursor back to an integer offset.
