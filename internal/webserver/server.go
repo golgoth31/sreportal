@@ -138,7 +138,8 @@ type Server struct {
 }
 
 // cachedIndex is an injected index.html body, valid while the source file's
-// modification time and size are unchanged (embedded files never change).
+// modification time and size are unchanged. Embedded files never change; in dev
+// mode (WebRoot) an edit changes modTime or size and invalidates the entry.
 type cachedIndex struct {
 	modTime time.Time
 	size    int64
@@ -282,7 +283,10 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 			}
 			defer indexFile.Close() //nolint:errcheck
 			file = indexFile
-			stat, _ = indexFile.Stat()
+			stat, err = indexFile.Stat()
+			if err != nil {
+				return echo.ErrNotFound
+			}
 		}
 
 		if stat.Name() == "index.html" {
@@ -301,11 +305,19 @@ func (s *Server) serveIndexHTML(c *echo.Context, path string, file http.File, st
 	if !ok || !cached.modTime.Equal(stat.ModTime()) || cached.size != stat.Size() {
 		body, err := io.ReadAll(file)
 		if err != nil {
-			return echo.ErrNotFound
+			log.Default().WithName("webserver").Error(err, "reading index.html", "path", path)
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load web UI")
 		}
-		cached = cachedIndex{modTime: stat.ModTime(), size: stat.Size(), body: InjectUIMode(body, s.config.UI)}
+		injected, headFound := InjectUIMode(body, s.config.UI)
+		if !headFound {
+			log.Default().WithName("webserver").Warn("index.html has no </head>; UI mode script prepended", "path", path)
+		}
+		cached = cachedIndex{modTime: stat.ModTime(), size: stat.Size(), body: injected}
 		s.indexCache.Store(path, cached)
 	}
+	// index.html carries the server-side UI mode: always revalidate so a mode
+	// change after restart is not hidden by a browser or proxy cache.
+	c.Response().Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(c.Response(), c.Request(), stat.Name(), stat.ModTime(), bytes.NewReader(cached.body))
 	return nil
 }

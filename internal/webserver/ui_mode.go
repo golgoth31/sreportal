@@ -22,32 +22,60 @@ import (
 	"strings"
 )
 
-var uiModeAssignment = regexp.MustCompile(`<script>window\.__SREPORTAL_UI__="[^"]*";</script>`)
+// uiModeAssignment matches a previously injected (or build-baked) UI mode script.
+var uiModeAssignment = regexp.MustCompile(`<script>window\.__SREPORTAL_UI__="[^"]*";[^<]*</script>`)
+
+var headClose = []byte("</head>")
 
 const (
 	// UIClassic is the existing Soft Material web UI.
 	UIClassic = "classic"
-	// UIRestyle is the Night Watch / Workbench visual restyle of the same pages.
+	// UIRestyle is the dark-only, denser visual restyle of the same pages.
 	UIRestyle = "restyle"
 )
+
+// ParseUIMode maps an environment or config value to a supported UI mode.
+// Matching ignores case and surrounding whitespace. Empty and unknown values
+// resolve to the classic UI; ok is false only for a non-empty unknown value,
+// so callers can report the misconfiguration.
+func ParseUIMode(raw string) (mode string, ok bool) {
+	switch v := strings.ToLower(strings.TrimSpace(raw)); v {
+	case UIRestyle:
+		return UIRestyle, true
+	case UIClassic, "":
+		return UIClassic, true
+	default:
+		return UIClassic, false
+	}
+}
 
 // ResolveUIMode maps an environment or config value to a supported UI mode.
 // Empty and unknown values keep the classic UI so existing installs stay unchanged.
 func ResolveUIMode(raw string) string {
-	if strings.EqualFold(strings.TrimSpace(raw), UIRestyle) {
-		return UIRestyle
+	mode, _ := ParseUIMode(raw)
+	return mode
+}
+
+// uiModeSnippet returns the inline script that exposes the UI mode to the SPA.
+// It also sets data-ui (and the dark class for restyle) on <html> before the
+// bundle loads, so the first paint already uses the right skin.
+func uiModeSnippet(mode string) []byte {
+	js := `window.__SREPORTAL_UI__="` + mode + `";document.documentElement.dataset.ui="` + mode + `";`
+	if mode == UIRestyle {
+		js += `document.documentElement.classList.add("dark");`
 	}
-	return UIClassic
+	return []byte("<script>" + js + "</script>")
 }
 
 // InjectUIMode writes window.__SREPORTAL_UI__ into an HTML document.
 // An existing assignment is replaced so the operator environment stays authoritative.
-func InjectUIMode(html []byte, mode string) []byte {
-	resolved := ResolveUIMode(mode)
-	snippet := []byte(`<script>window.__SREPORTAL_UI__="` + resolved + `";</script>`)
+// The script goes before </head>; without one it is prepended and headFound is false,
+// so callers can report the malformed document.
+func InjectUIMode(html []byte, mode string) (out []byte, headFound bool) {
+	snippet := uiModeSnippet(ResolveUIMode(mode))
 	html = uiModeAssignment.ReplaceAll(html, nil)
-	if bytes.Contains(html, []byte("</head>")) {
-		return bytes.Replace(html, []byte("</head>"), append(snippet, []byte("</head>")...), 1)
+	if bytes.Contains(html, headClose) {
+		return bytes.Replace(html, headClose, append(snippet, headClose...), 1), true
 	}
-	return append(snippet, html...)
+	return append(snippet, html...), false
 }

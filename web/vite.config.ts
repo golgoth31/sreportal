@@ -3,21 +3,37 @@ import path from "path"
 import { fileURLToPath } from "node:url"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
-import { defineConfig } from "vite"
+import { defineConfig, loadEnv, type Plugin } from "vite"
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url))
 
-function resolveViteUiMode(): "classic" | "restyle" {
-  const raw = process.env.SREPORTAL_UI ?? process.env.VITE_SREPORTAL_UI ?? ""
-  return raw.trim().toLowerCase() === "restyle" ? "restyle" : "classic"
+type UiMode = "classic" | "restyle"
+
+// Dev-only twin of the Go server's UI mode injection (internal/webserver/ui_mode.go).
+// SREPORTAL_UI wins over VITE_SREPORTAL_UI; empty values are skipped. Both are read
+// from the shell environment and from web/.env* files.
+function resolveViteUiMode(env: Record<string, string | undefined>): UiMode {
+  const raw = (env.SREPORTAL_UI || env.VITE_SREPORTAL_UI || "").trim().toLowerCase()
+  if (raw === "restyle") return "restyle"
+  if (raw !== "" && raw !== "classic") {
+    console.warn(`[sreportal-ui] unknown SREPORTAL_UI value "${raw}", falling back to classic`)
+  }
+  return "classic"
 }
 
-function sreportalUiPlugin() {
+function sreportalUiPlugin(): Plugin {
+  let mode: UiMode = "classic"
   return {
     name: "sreportal-ui",
-    apply: "serve" as const,
+    apply: "serve",
+    configResolved(config) {
+      mode = resolveViteUiMode(loadEnv(config.mode, config.envDir || config.root, ""))
+    },
     transformIndexHtml(html: string) {
-      const mode = resolveViteUiMode()
+      if (!html.includes("</head>")) {
+        console.warn("[sreportal-ui] index.html has no </head>; UI mode not injected")
+        return html
+      }
       return html.replace(
         "</head>",
         `<script>window.__SREPORTAL_UI__=${JSON.stringify(mode)};</script></head>`,

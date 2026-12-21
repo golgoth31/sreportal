@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -60,7 +61,7 @@ func run() error {
 		return fmt.Errorf("patching values.yaml (extraVolumes): %w", err)
 	}
 
-	if err := patchFile(deploymentFile, injectUIModeEnv); err != nil {
+	if err := patchFileE(deploymentFile, injectUIModeEnv); err != nil {
 		return fmt.Errorf("patching deployment.yaml (ui): %w", err)
 	}
 
@@ -109,13 +110,23 @@ func runHelmify(rootDir, kustomize, helmifyBin string) error {
 // patchFile reads a file, applies a transform function, and writes back the result.
 // If the transform returns the input unchanged, the file is not rewritten.
 func patchFile(path string, transform func(string) string) error {
+	return patchFileE(path, func(content string) (string, error) {
+		return transform(content), nil
+	})
+}
+
+// patchFileE is patchFile for transforms that can fail; on error the file is left untouched.
+func patchFileE(path string, transform func(string) (string, error)) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 
 	original := string(data)
-	patched := transform(original)
+	patched, err := transform(original)
+	if err != nil {
+		return fmt.Errorf("patching %s: %w", path, err)
+	}
 
 	if patched == original {
 		return nil
@@ -292,41 +303,64 @@ const extraVolumesValuesBlock = `extraVolumes: []
 extraVolumeMounts: []
 `
 
+const uiModeValuesBlock = `# ui selects the web UI skin (SREPORTAL_UI): classic (default) or restyle.
+# Unknown values fall back to classic and log an error at startup.
+ui: classic
+`
+
 const uiModeEnvBlock = `        - name: SREPORTAL_UI
           value: {{ .Values.ui | default "classic" | quote }}`
 
-// injectUIModeEnv adds the SREPORTAL_UI env var to the manager deployment.
-func injectUIModeEnv(content string) string {
-	if strings.Contains(content, ".Values.ui") {
-		return content
+// errUIModeAnchorNotFound reports that the deployment has neither a SREPORTAL_UI
+// env var nor the SREPORTAL_CONTROLLER_SA anchor to insert it after.
+var errUIModeAnchorNotFound = errors.New(
+	"SREPORTAL_UI anchor (SREPORTAL_CONTROLLER_SA env var) not found in deployment.yaml")
+
+// injectUIModeEnv makes the manager deployment's SREPORTAL_UI env var read the
+// top-level `ui` chart value. Branches, in order:
+//   - already wired to .Values.ui: unchanged (idempotent);
+//   - literal `value: classic` copied from config/manager/manager.yaml, or the
+//     helmify-generated `.Values.controllerManager.manager.env.sreportalUi`
+//     form: rewritten to read .Values.ui;
+//   - any other existing SREPORTAL_UI entry: left alone (hand-edited);
+//   - absent: inserted after SREPORTAL_CONTROLLER_SA.
+//
+// It fails when none applies, so `make helm` cannot silently ship a chart
+// where `ui` has no effect.
+func injectUIModeEnv(content string) (string, error) {
+	if strings.Contains(content, uiModeEnvBlock) {
+		return content, nil
 	}
 
 	literal := `        - name: SREPORTAL_UI
           value: classic`
 	if strings.Contains(content, literal) {
-		return strings.Replace(content, literal, uiModeEnvBlock, 1)
+		return strings.Replace(content, literal, uiModeEnvBlock, 1), nil
 	}
 
 	generated := `        - name: SREPORTAL_UI
           value: {{ quote .Values.controllerManager.manager.env.sreportalUi }}`
 	if strings.Contains(content, generated) {
-		return strings.Replace(content, generated, uiModeEnvBlock, 1)
+		return strings.Replace(content, generated, uiModeEnvBlock, 1), nil
 	}
 
 	if strings.Contains(content, "name: SREPORTAL_UI") {
-		return content
+		return content, nil
 	}
 
 	needle := `        - name: SREPORTAL_CONTROLLER_SA
           value: system:serviceaccount:{{ .Release.Namespace }}:{{ include "helm.serviceAccountName" . }}`
 	if strings.Contains(content, needle) {
-		return strings.Replace(content, needle, needle+"\n"+uiModeEnvBlock, 1)
+		return strings.Replace(content, needle, needle+"\n"+uiModeEnvBlock, 1), nil
 	}
 
-	return content
+	return "", errUIModeAnchorNotFound
 }
 
-// injectUIModeValue appends the ui chart value when it is absent.
+// injectUIModeValue appends the top-level `ui: classic` chart value when no
+// top-level `ui` key exists (an existing one, whatever its value, is kept).
+// It also drops the `env: sreportalUi: classic` block helmify generates from
+// manager.yaml, since injectUIModeEnv rewires the deployment to .Values.ui.
 func injectUIModeValue(content string) string {
 	content = strings.Replace(content, "    env:\n      sreportalUi: classic\n", "", 1)
 
@@ -338,7 +372,7 @@ func injectUIModeValue(content string) string {
 		content += "\n"
 	}
 
-	return content + "ui: classic\n"
+	return content + uiModeValuesBlock
 }
 
 // injectExtraVolumesBlock appends the extraVolumes/extraVolumeMounts configuration block

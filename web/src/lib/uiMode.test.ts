@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { applyUiMode, resolveUiMode } from "./uiMode";
+import { applyUiMode, normalizeUiMode, resolveUiMode } from "./uiMode";
 
 describe("resolveUiMode", () => {
   afterEach(() => {
@@ -25,10 +25,29 @@ describe("resolveUiMode", () => {
     expect(resolveUiMode()).toBe("classic");
   });
 
-  it("falls back to classic for an unknown value", () => {
+  it("falls back to classic and warns for an unknown value", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     window.__SREPORTAL_UI__ = "atlas";
 
     expect(resolveUiMode()).toBe("classic");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("atlas"));
+    warn.mockRestore();
+  });
+
+  it("accepts mixed case and surrounding whitespace", () => {
+    window.__SREPORTAL_UI__ = " Restyle ";
+
+    expect(resolveUiMode()).toBe("restyle");
+  });
+
+  it("does not warn for classic or empty values", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(normalizeUiMode("classic")).toBe("classic");
+    expect(normalizeUiMode("")).toBe("classic");
+    expect(normalizeUiMode(undefined)).toBe("classic");
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

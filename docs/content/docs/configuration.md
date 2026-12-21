@@ -293,7 +293,7 @@ Fetches custom emoji from Slack for rendering in the web UI. `refreshInterval` d
 
 ### Web UI skin
 
-The `SREPORTAL_UI` environment variable selects the web UI skin. `classic` is the default Soft Material UI. `restyle` serves the denser dark skin of the same pages. Empty or unknown values keep `classic`. Helm chart value `ui` sets this variable.
+The `SREPORTAL_UI` environment variable selects the web UI skin. `classic` is the default Soft Material UI. `restyle` serves the denser dark skin of the same pages. Matching is case-insensitive. Empty values keep `classic`. Unknown values also keep `classic`, and the operator logs an error at startup. Helm chart value `ui` sets this variable.
 
 ## Legacy ConfigMap keys
 

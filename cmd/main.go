@@ -839,6 +839,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	rawUIMode := os.Getenv("SREPORTAL_UI")
+	uiMode, uiModeOK := webserver.ParseUIMode(rawUIMode)
+	if !uiModeOK {
+		setupLog.Error(nil, "unknown SREPORTAL_UI value, falling back to classic",
+			"value", rawUIMode, "allowed", []string{webserver.UIClassic, webserver.UIRestyle})
+	}
+	setupLog.Info("web UI mode", "mode", uiMode)
+
 	// Start the web server in a goroutine
 	webCfg := webserver.Config{
 		Address:             webAddr,
@@ -859,7 +867,7 @@ func main() {
 		StatusPageService:   statuspagesvc.NewService(mgr.GetClient(), portalNamespace),
 		EmojiReader:         emojiStore,
 		AuthChain:           authChain,
-		UI:                  webserver.ResolveUIMode(os.Getenv("SREPORTAL_UI")),
+		UI:                  uiMode,
 	}
 	if devMode {
 		setupLog.Info("dev mode enabled: serving web UI from filesystem", "web-root", webRoot)

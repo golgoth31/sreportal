@@ -1,4 +1,4 @@
-/* Night Watch chrome + Workbench density. Scoped so classic Soft Material stays intact. */
+/* Restyle skin: dark-only palette and denser layout. Scoped to html[data-ui="restyle"] so classic Soft Material stays intact. */
 html[data-ui="restyle"],
 html[data-ui="restyle"].dark {
     --background: #0b0c0e;
