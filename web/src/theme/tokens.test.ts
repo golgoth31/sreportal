@@ -8,7 +8,7 @@ function token(name: string): string {
     .trim();
 }
 
-describe("restyle tokens", () => {
+describe("theme tokens", () => {
   beforeAll(() => {
     document.documentElement.classList.remove("dark");
   });

@@ -55,7 +55,7 @@ export function DashboardPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           <h1 className="font-display text-3xl tracking-tight">
-            Portal <span className="italic text-primary">statistics</span>
+            Portal <span className="text-primary">statistics</span>
           </h1>
           <Badge variant="outline" className="font-mono uppercase tracking-wider text-[10px]">beta</Badge>
         </div>

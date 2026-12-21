@@ -23,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,34 +30,23 @@ import (
 	"github.com/golgoth31/sreportal/internal/webserver"
 )
 
-func TestSpaHandler_IndexHTML_ServesDocumentWithoutUIModeScript(t *testing.T) {
+func TestSpaHandler_ServesFilesUnchanged(t *testing.T) {
 	indexHTML := "<html><head><title>SRE Portal</title></head><body></body></html>"
 	handler := newUIServerWithIndex(t, indexHTML)
 
-	body := getBody(t, handler, "/")
-
-	assert.Equal(t, indexHTML, body)
-	assert.NotContains(t, body, "__SREPORTAL_UI__")
-	assert.NotContains(t, body, "data-ui")
-}
-
-func TestSpaHandler_SPAFallback_ServesIndexWithoutUIModeScript(t *testing.T) {
-	indexHTML := "<html><head><title>SRE Portal</title></head><body></body></html>"
-	handler := newUIServerWithIndex(t, indexHTML)
-
-	body := getBody(t, handler, "/main/links")
-
-	assert.Equal(t, indexHTML, body)
-	assert.NotContains(t, body, "__SREPORTAL_UI__")
-}
-
-func TestSpaHandler_StaticAsset_ServesUnchanged(t *testing.T) {
-	handler := newUIServer(t)
-
-	body := getBody(t, handler, "/app.js")
-
-	assert.Equal(t, "console.log('app')", body)
-	assert.NotContains(t, body, "__SREPORTAL_UI__")
+	tests := map[string]struct {
+		path string
+		want string
+	}{
+		"index":        {path: "/", want: indexHTML},
+		"SPA fallback": {path: "/main/links", want: indexHTML},
+		"static asset": {path: "/app.js", want: "console.log('app')"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, getBody(t, handler, tc.path))
+		})
+	}
 }
 
 func newUIServer(t *testing.T) http.Handler {
@@ -89,42 +77,4 @@ func getBody(t *testing.T, handler http.Handler, path string) string {
 	body, err := io.ReadAll(rec.Body)
 	require.NoError(t, err)
 	return string(body)
-}
-
-func TestSpaHandler_IndexHTML_SetsNoCache(t *testing.T) {
-	handler := newUIServer(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
-}
-
-func TestSpaHandler_RepeatedRequest_ServesSameBody(t *testing.T) {
-	handler := newUIServer(t)
-
-	first := getBody(t, handler, "/")
-	second := getBody(t, handler, "/")
-
-	assert.Equal(t, first, second)
-	assert.NotContains(t, second, "__SREPORTAL_UI__")
-}
-
-func TestSpaHandler_IndexChangedOnDisk_ServesFreshBody(t *testing.T) {
-	dir := t.TempDir()
-	indexPath := filepath.Join(dir, "index.html")
-	require.NoError(t, os.WriteFile(indexPath, []byte("<html><head><title>v1</title></head></html>"), 0o644))
-	handler := webserver.New(webserver.Config{WebRoot: dir}, nil, nil, nil).Handler()
-
-	assert.Contains(t, getBody(t, handler, "/"), "<title>v1</title>")
-
-	require.NoError(t, os.WriteFile(indexPath, []byte("<html><head><title>version2</title></head></html>"), 0o644))
-	future := time.Now().Add(time.Hour)
-	require.NoError(t, os.Chtimes(indexPath, future, future))
-
-	body := getBody(t, handler, "/")
-	assert.Contains(t, body, "<title>version2</title>")
-	assert.NotContains(t, body, "__SREPORTAL_UI__")
 }

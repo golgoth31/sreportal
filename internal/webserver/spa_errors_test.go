@@ -121,24 +121,6 @@ func TestSpaHandler_PathThroughFile_FallsBackToIndex(t *testing.T) {
 	body := getBody(t, handler, "/app.js/extra")
 
 	assert.Contains(t, body, "<title>SRE Portal</title>")
-	assert.NotContains(t, body, "__SREPORTAL_UI__")
-}
-
-func TestSpaHandler_IndexWithoutHead_ServesDocumentUnchanged(t *testing.T) {
-	handler := newUIServerWithIndex(t, "<body>no head</body>")
-
-	body := getBody(t, handler, "/")
-
-	assert.Equal(t, "<body>no head</body>", body)
-}
-
-func TestSpaHandler_UppercaseHead_ServesDocumentUnchanged(t *testing.T) {
-	indexHTML := "<HTML><HEAD><TITLE>x</TITLE></HEAD></HTML>"
-	handler := newUIServerWithIndex(t, indexHTML)
-
-	body := getBody(t, handler, "/")
-
-	assert.Equal(t, indexHTML, body)
 }
 
 func TestSpaHandler_IndexRoutes_SetNoCacheAndETag(t *testing.T) {

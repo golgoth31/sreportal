@@ -212,7 +212,7 @@ function ServiceCard({
             <p className="text-xs font-medium text-green-600 dark:text-green-400 uppercase tracking-wide mb-1">
               Calls to ({callsTo.length})
             </p>
-            {callsTo.length === 0 && <p className="text-xs text-muted-foreground pl-3 italic">No outgoing flows</p>}
+            {callsTo.length === 0 && <p className="text-xs text-muted-foreground pl-3">No outgoing flows</p>}
             {callsTo.map((e) => {
               const n = nodeMap.get(e.to);
               if (!n) return null;
@@ -224,7 +224,7 @@ function ServiceCard({
             <p className="text-xs font-medium text-blue-600 dark:text-blue-400 uppercase tracking-wide mb-1">
               Called from ({calledFrom.length})
             </p>
-            {calledFrom.length === 0 && <p className="text-xs text-muted-foreground pl-3 italic">No incoming flows</p>}
+            {calledFrom.length === 0 && <p className="text-xs text-muted-foreground pl-3">No incoming flows</p>}
             {calledFrom.map((e) => {
               const n = nodeMap.get(e.from);
               if (!n) return null;

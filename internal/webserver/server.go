@@ -134,12 +134,13 @@ type Server struct {
 	operatorConfig *config.OperatorConfig
 	httpServer     *http.Server
 
-	// indexCache holds UI-mode-injected index.html bodies keyed by served path.
+	// indexCache holds index.html bodies and their content ETags keyed by served path.
 	indexCache sync.Map // map[string]cachedIndex
 }
 
-// cachedIndex is an injected index.html body, valid while the source file's
-// modification time and size are unchanged. Embedded files never change; in dev
+// cachedIndex is an index.html body with its content ETag, valid while the
+// source file's modification time and size are unchanged. Embedded files have a
+// zero modTime, so the ETag is what lets clients revalidate them. Embedded files never change; in dev
 // mode (WebRoot) an edit changes modTime or size and invalidates the entry.
 type cachedIndex struct {
 	modTime time.Time
@@ -341,8 +342,8 @@ func (s *Server) serveIndexHTML(c *echo.Context, path string, file http.File, st
 		}
 		s.indexCache.Store(path, cached)
 	}
-	// index.html is validated by an ETag of the served body rather than the
-	// source file's modification time, so a cached copy cannot yield a stale 304.
+	// index.html is validated by an ETag of its body rather than the source
+	// file's modification time, which is zero for embedded files.
 	h := c.Response().Header()
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", cached.etag)

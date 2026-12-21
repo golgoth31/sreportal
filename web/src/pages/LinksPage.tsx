@@ -69,7 +69,7 @@ export function LinksPage() {
       {/* Page header */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="font-display text-3xl tracking-tight">
-          DNS <span className="italic text-primary">Links</span>
+          DNS <span className="text-primary">Links</span>
         </h1>
 
         <div className="flex items-center gap-2 ml-auto flex-wrap justify-end">

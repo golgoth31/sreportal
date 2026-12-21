@@ -6,7 +6,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Restyle: denser layout with light and dark palettes. */
+/* Dense layout with light and dark palettes. */
 :root {
     --background: #f4f5f7;
     --foreground: #1a1c20;
@@ -47,7 +47,6 @@
     --density-gap: 0.5rem;
     --sidebar-width: 11rem;
     --sidebar-width-collapsed: 3.5rem;
-    --font-display: "Inter Variable", sans-serif;
 }
 
 .dark {
@@ -179,17 +178,11 @@
     font-weight: 600;
     letter-spacing: -0.03em;
     }
-  .italic {
-    font-style: normal;
-    }
   header {
     height: 2.75rem;
     box-shadow: none;
     background: var(--card);
     }
-  .surface,
-  .surface-interactive,
-  .surface-overlay,
   [data-slot="card"],
   [data-slot="button"],
   [data-slot="badge"],
