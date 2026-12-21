@@ -283,3 +283,67 @@ func TestDedupeSelectorLabels_WhenTemplateHasNoSelectorLabels_ReturnsUnchanged(t
 
 	assert.Equal(t, input, got)
 }
+
+func TestInjectUIModeEnv_WhenAbsent_AppendsClassicDefault(t *testing.T) {
+	input := `        - name: SREPORTAL_CONTROLLER_SA
+          value: system:serviceaccount:{{ .Release.Namespace }}:{{ include "helm.serviceAccountName" . }}`
+
+	got := injectUIModeEnv(input)
+
+	assert.Contains(t, got, "- name: SREPORTAL_UI")
+	assert.Contains(t, got, `{{ .Values.ui | default "classic" | quote }}`)
+}
+
+func TestInjectUIModeEnv_WhenAlreadyPresent_ReturnsUnchanged(t *testing.T) {
+	input := `        - name: SREPORTAL_UI
+          value: {{ .Values.ui | default "classic" | quote }}`
+
+	got := injectUIModeEnv(input)
+
+	assert.Equal(t, input, got)
+}
+
+func TestInjectUIModeEnv_WhenLiteralClassic_ReplacesWithHelmValue(t *testing.T) {
+	input := `        - name: SREPORTAL_UI
+          value: classic`
+
+	got := injectUIModeEnv(input)
+
+	assert.Contains(t, got, `{{ .Values.ui | default "classic" | quote }}`)
+	assert.NotContains(t, got, "value: classic")
+}
+
+func TestInjectUIModeEnv_WhenHelmifyGenerated_ReplacesWithUIValue(t *testing.T) {
+	input := `        - name: SREPORTAL_UI
+          value: {{ quote .Values.controllerManager.manager.env.sreportalUi }}`
+
+	got := injectUIModeEnv(input)
+
+	assert.Contains(t, got, `{{ .Values.ui | default "classic" | quote }}`)
+	assert.NotContains(t, got, "controllerManager.manager.env.sreportalUi")
+}
+
+func TestInjectUIModeValue_WhenAbsent_AppendsClassic(t *testing.T) {
+	input := "kubernetesClusterDomain: cluster.local\n"
+
+	got := injectUIModeValue(input)
+
+	assert.Contains(t, got, "ui: classic\n")
+}
+
+func TestInjectUIModeValue_WhenAlreadyPresent_ReturnsUnchanged(t *testing.T) {
+	input := "kubernetesClusterDomain: cluster.local\nui: restyle\n"
+
+	got := injectUIModeValue(input)
+
+	assert.Equal(t, input, got)
+}
+
+func TestInjectUIModeValue_WhenHelmifyEnvPresent_RemovesGeneratedEnv(t *testing.T) {
+	input := "controllerManager:\n  manager:\n    env:\n      sreportalUi: classic\n    image:\n      tag: 1.40.2\n"
+
+	got := injectUIModeValue(input)
+
+	assert.NotContains(t, got, "sreportalUi: classic")
+	assert.Contains(t, got, "ui: classic\n")
+}

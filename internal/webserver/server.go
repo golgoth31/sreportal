@@ -19,6 +19,7 @@ package webserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
 	"path/filepath"
@@ -66,6 +67,9 @@ type Config struct {
 
 	// WebFS is an optional embedded filesystem for the web UI
 	WebFS fs.FS
+
+	// UI selects the web UI skin: "classic" (default) or "restyle".
+	UI string
 
 	// Gatherer is the Prometheus metrics gatherer for the MetricsService
 	Gatherer prometheus.Gatherer
@@ -268,10 +272,26 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 			stat, _ = indexFile.Stat()
 		}
 
+		if stat.Name() == "index.html" {
+			return s.serveIndexHTML(c, file)
+		}
+
 		// Serve the file
 		http.ServeContent(c.Response(), c.Request(), stat.Name(), stat.ModTime(), file)
 		return nil
 	}
+}
+
+func (s *Server) serveIndexHTML(c *echo.Context, file http.File) error {
+	body, err := io.ReadAll(file)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	injected := InjectUIMode(body, s.config.UI)
+	c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
+	c.Response().WriteHeader(http.StatusOK)
+	_, err = c.Response().Write(injected)
+	return err
 }
 
 // healthHandler returns the health status

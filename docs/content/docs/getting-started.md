@@ -33,6 +33,8 @@ helm install sreportal oci://ghcr.io/golgoth31/charts/sreportal \
   --create-namespace
 ```
 
+To serve the restyle UI, set `ui: restyle` in chart values. The default remains `classic`.
+
 To customise settings, create a `values.yaml` file and pass it with `-f`:
 
 ```bash

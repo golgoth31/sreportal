@@ -60,6 +60,14 @@ func run() error {
 		return fmt.Errorf("patching values.yaml (extraVolumes): %w", err)
 	}
 
+	if err := patchFile(deploymentFile, injectUIModeEnv); err != nil {
+		return fmt.Errorf("patching deployment.yaml (ui): %w", err)
+	}
+
+	if err := patchFile(valuesFile, injectUIModeValue); err != nil {
+		return fmt.Errorf("patching values.yaml (ui): %w", err)
+	}
+
 	fmt.Println("helmify post-processing complete")
 
 	return nil
@@ -286,6 +294,55 @@ extraVolumeMounts: []
 
 // injectExtraVolumesBlock appends the extraVolumes/extraVolumeMounts configuration block
 // to values.yaml if it is not already present.
+const uiModeEnvBlock = `        - name: SREPORTAL_UI
+          value: {{ .Values.ui | default "classic" | quote }}`
+
+// injectUIModeEnv adds the SREPORTAL_UI env var to the manager deployment.
+func injectUIModeEnv(content string) string {
+	if strings.Contains(content, ".Values.ui") {
+		return content
+	}
+
+	literal := `        - name: SREPORTAL_UI
+          value: classic`
+	if strings.Contains(content, literal) {
+		return strings.Replace(content, literal, uiModeEnvBlock, 1)
+	}
+
+	generated := `        - name: SREPORTAL_UI
+          value: {{ quote .Values.controllerManager.manager.env.sreportalUi }}`
+	if strings.Contains(content, generated) {
+		return strings.Replace(content, generated, uiModeEnvBlock, 1)
+	}
+
+	if strings.Contains(content, "name: SREPORTAL_UI") {
+		return content
+	}
+
+	needle := `        - name: SREPORTAL_CONTROLLER_SA
+          value: system:serviceaccount:{{ .Release.Namespace }}:{{ include "helm.serviceAccountName" . }}`
+	if strings.Contains(content, needle) {
+		return strings.Replace(content, needle, needle+"\n"+uiModeEnvBlock, 1)
+	}
+
+	return content
+}
+
+// injectUIModeValue appends the ui chart value when it is absent.
+func injectUIModeValue(content string) string {
+	content = strings.Replace(content, "    env:\n      sreportalUi: classic\n", "", 1)
+
+	if strings.Contains(content, "\nui:") || strings.HasPrefix(content, "ui:") {
+		return content
+	}
+
+	if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+
+	return content + "ui: classic\n"
+}
+
 func injectExtraVolumesBlock(content string) string {
 	if strings.Contains(content, "\nextraVolumes:") || strings.HasPrefix(content, "extraVolumes:") {
 		return content

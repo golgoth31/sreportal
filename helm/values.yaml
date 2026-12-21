@@ -149,3 +149,5 @@ flowObserver:
   metrics: []
 extraVolumes: []
 extraVolumeMounts: []
+
+ui: classic

@@ -859,6 +859,7 @@ func main() {
 		StatusPageService:   statuspagesvc.NewService(mgr.GetClient(), portalNamespace),
 		EmojiReader:         emojiStore,
 		AuthChain:           authChain,
+		UI:                  webserver.ResolveUIMode(os.Getenv("SREPORTAL_UI")),
 	}
 	if devMode {
 		setupLog.Info("dev mode enabled: serving web UI from filesystem", "web-root", webRoot)

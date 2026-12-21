@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router";
 
 import "./index.css";
 import { DEFAULT_REFETCH_INTERVAL_MS } from "./lib/queryDefaults";
+import { applyUiMode, resolveUiMode } from "./lib/uiMode";
 import { router } from "./router";
 
 const queryClient = new QueryClient({
@@ -21,6 +22,7 @@ const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("Root element #root not found");
 
 async function bootstrap() {
+  applyUiMode(resolveUiMode());
   if (import.meta.env.VITE_MOCK === "1") {
     const { startBrowserMocks } = await import("./dev/browserMock");
     await startBrowserMocks();

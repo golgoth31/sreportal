@@ -7,9 +7,28 @@ import { defineConfig } from "vite"
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url))
 
+function resolveViteUiMode(): "classic" | "restyle" {
+  const raw = process.env.SREPORTAL_UI ?? process.env.VITE_SREPORTAL_UI ?? ""
+  return raw.trim().toLowerCase() === "restyle" ? "restyle" : "classic"
+}
+
+function sreportalUiPlugin() {
+  return {
+    name: "sreportal-ui",
+    apply: "serve" as const,
+    transformIndexHtml(html: string) {
+      const mode = resolveViteUiMode()
+      return html.replace(
+        "</head>",
+        `<script>window.__SREPORTAL_UI__=${JSON.stringify(mode)};</script></head>`,
+      )
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), sreportalUiPlugin()],
   test: {
     // happy-dom aligns Request/AbortSignal with MSW interceptors (Connect-RPC fetch).
     environment: "happy-dom",

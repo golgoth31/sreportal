@@ -16,6 +16,11 @@ function getInitialMode(): ThemeMode {
 }
 
 function applyTheme(mode: ThemeMode) {
+  if (document.documentElement.dataset.ui === "restyle") {
+    document.documentElement.classList.add("dark");
+    return;
+  }
+
   const isDark =
     mode === "dark" ||
     (mode === "system" &&

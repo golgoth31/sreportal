@@ -291,6 +291,10 @@ Each method has an `enabled` flag; multiple methods can coexist.
 
 Fetches custom emoji from Slack for rendering in the web UI. `refreshInterval` defaults to `24h`. The Slack API token is read from the `SLACK_API_TOKEN` environment variable.
 
+### Web UI skin
+
+The `SREPORTAL_UI` environment variable selects the web UI skin. `classic` is the default Soft Material UI. `restyle` serves the denser dark skin of the same pages. Empty or unknown values keep `classic`. Helm chart value `ui` sets this variable.
+
 ## Legacy ConfigMap keys
 
 The ConfigMap schema still accepts `sources` and `groupMapping` keys in the exact shape used before the `v1alpha2` DNS API existed, but **the operator no longer reads them on every reconcile**. They are consumed exactly once, the first time a Portal's main `DNS` CR is created (or upgraded from `v1alpha1`):
