@@ -189,14 +189,14 @@ func TestParseUIMode(t *testing.T) {
 }
 
 func TestInjectUIMode_NoHeadClose_PrependsAndReportsMissingHead(t *testing.T) {
-	out, headFound := webserver.InjectUIMode([]byte("<body></body>"), "restyle")
+	out, headFound := webserver.InjectUIMode([]byte("<body></body>"), webserver.UIRestyle)
 
 	assert.False(t, headFound)
 	assert.True(t, strings.HasPrefix(string(out), `<script>window.__SREPORTAL_UI__="restyle";`))
 }
 
 func TestInjectUIMode_Restyle_SetsDataUIAndDarkBeforeBundle(t *testing.T) {
-	out, headFound := webserver.InjectUIMode([]byte("<html><head></head></html>"), "restyle")
+	out, headFound := webserver.InjectUIMode([]byte("<html><head></head></html>"), webserver.UIRestyle)
 	got := string(out)
 
 	assert.True(t, headFound)
@@ -213,7 +213,7 @@ func TestInjectUIMode_Classic_DoesNotForceDark(t *testing.T) {
 }
 
 func TestInjectUIMode_PreviouslyInjected_ReplacesFullScript(t *testing.T) {
-	first, _ := webserver.InjectUIMode([]byte("<html><head></head></html>"), "restyle")
+	first, _ := webserver.InjectUIMode([]byte("<html><head></head></html>"), webserver.UIRestyle)
 
 	out, _ := webserver.InjectUIMode(first, "classic")
 	got := string(out)
@@ -224,7 +224,7 @@ func TestInjectUIMode_PreviouslyInjected_ReplacesFullScript(t *testing.T) {
 }
 
 func TestSpaHandler_IndexHTML_SetsNoCache(t *testing.T) {
-	handler := newUIServer(t, "restyle")
+	handler := newUIServer(t, webserver.UIRestyle)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
@@ -235,7 +235,7 @@ func TestSpaHandler_IndexHTML_SetsNoCache(t *testing.T) {
 }
 
 func TestSpaHandler_RepeatedRequest_ServesSingleInjection(t *testing.T) {
-	handler := newUIServer(t, "restyle")
+	handler := newUIServer(t, webserver.UIRestyle)
 
 	first := getBody(t, handler, "/")
 	second := getBody(t, handler, "/")
@@ -248,7 +248,7 @@ func TestSpaHandler_IndexChangedOnDisk_ServesFreshInjectedBody(t *testing.T) {
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.html")
 	require.NoError(t, os.WriteFile(indexPath, []byte("<html><head><title>v1</title></head></html>"), 0o644))
-	handler := webserver.New(webserver.Config{WebRoot: dir, UI: "restyle"}, nil, nil, nil).Handler()
+	handler := webserver.New(webserver.Config{WebRoot: dir, UI: webserver.UIRestyle}, nil, nil, nil).Handler()
 
 	assert.Contains(t, getBody(t, handler, "/"), "<title>v1</title>")
 

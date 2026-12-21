@@ -1,4 +1,6 @@
-export type UiMode = "classic" | "restyle";
+import { parseUiMode, type UiMode } from "./uiModeParse";
+
+export type { UiMode };
 
 declare global {
   interface Window {
@@ -8,12 +10,11 @@ declare global {
 
 /** Maps a raw value to a UI mode; empty means classic, unknown warns and means classic. */
 export function normalizeUiMode(raw: string | undefined): UiMode {
-  const value = raw?.trim().toLowerCase() ?? "";
-  if (value === "restyle") return "restyle";
-  if (value !== "" && value !== "classic") {
+  const { mode, known } = parseUiMode(raw);
+  if (!known) {
     console.warn(`[sreportal] unknown UI mode "${raw}", falling back to classic`);
   }
-  return "classic";
+  return mode;
 }
 
 /**

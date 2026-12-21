@@ -17,7 +17,6 @@ limitations under the License.
 package webserver
 
 import (
-	"bytes"
 	"regexp"
 	"strings"
 )
@@ -25,7 +24,8 @@ import (
 // uiModeAssignment matches a previously injected (or build-baked) UI mode script.
 var uiModeAssignment = regexp.MustCompile(`<script>window\.__SREPORTAL_UI__="[^"]*";[^<]*</script>`)
 
-var headClose = []byte("</head>")
+// headClose matches the first </head> tag, case-insensitively.
+var headClose = regexp.MustCompile(`(?i)</head>`)
 
 const (
 	// UIClassic is the existing Soft Material web UI.
@@ -69,13 +69,16 @@ func uiModeSnippet(mode string) []byte {
 
 // InjectUIMode writes window.__SREPORTAL_UI__ into an HTML document.
 // An existing assignment is replaced so the operator environment stays authoritative.
-// The script goes before </head>; without one it is prepended and headFound is false,
+// The script goes before the first </head> (any case); without one it is prepended and headFound is false,
 // so callers can report the malformed document.
 func InjectUIMode(html []byte, mode string) (out []byte, headFound bool) {
 	snippet := uiModeSnippet(ResolveUIMode(mode))
 	html = uiModeAssignment.ReplaceAll(html, nil)
-	if bytes.Contains(html, headClose) {
-		return bytes.Replace(html, headClose, append(snippet, headClose...), 1), true
+	if loc := headClose.FindIndex(html); loc != nil {
+		out = make([]byte, 0, len(html)+len(snippet))
+		out = append(out, html[:loc[0]]...)
+		out = append(out, snippet...)
+		return append(out, html[loc[0]:]...), true
 	}
 	return append(snippet, html...), false
 }

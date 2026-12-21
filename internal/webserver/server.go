@@ -19,7 +19,10 @@ package webserver
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -27,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -71,6 +75,8 @@ type Config struct {
 	WebFS fs.FS
 
 	// UI selects the web UI skin: "classic" (default) or "restyle".
+	// Unknown values resolve to classic without logging (see ParseUIMode, which
+	// cmd/main.go uses to report them at startup).
 	UI string
 
 	// Gatherer is the Prometheus metrics gatherer for the MetricsService
@@ -144,6 +150,7 @@ type cachedIndex struct {
 	modTime time.Time
 	size    int64
 	body    []byte
+	etag    string // quoted strong ETag of body
 }
 
 // New creates a new web server.
@@ -260,10 +267,16 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 		// Try to serve the file
 		file, err := fileSystem.Open(path)
 		if err != nil {
+			if !isNotFound(err) {
+				return fileError(err, "opening web UI file", path)
+			}
 			// Fall back to index.html for SPA routing
 			path = "/index.html"
 			file, err = fileSystem.Open(path)
 			if err != nil {
+				if !isNotFound(err) {
+					return fileError(err, "opening web UI file", path)
+				}
 				return echo.ErrNotFound
 			}
 		}
@@ -271,7 +284,7 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 
 		stat, err := file.Stat()
 		if err != nil {
-			return echo.ErrNotFound
+			return fileError(err, "stat web UI file", path)
 		}
 
 		// If it's a directory, try to serve index.html
@@ -279,13 +292,16 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 			indexPath := filepath.Join(path, "index.html")
 			indexFile, err := fileSystem.Open(indexPath)
 			if err != nil {
+				if !isNotFound(err) {
+					return fileError(err, "opening web UI file", indexPath)
+				}
 				return echo.ErrNotFound
 			}
 			defer indexFile.Close() //nolint:errcheck
 			file = indexFile
 			stat, err = indexFile.Stat()
 			if err != nil {
-				return echo.ErrNotFound
+				return fileError(err, "stat web UI file", indexPath)
 			}
 		}
 
@@ -299,26 +315,50 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 	}
 }
 
+// isNotFound reports whether a web UI file open error means the path does not
+// name a servable file (missing, invalid, or a path through a regular file),
+// as opposed to an I/O or permission failure on a file that exists.
+func isNotFound(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) || errors.Is(err, syscall.ENOTDIR)
+}
+
+// fileError logs a web UI file failure and returns a 500, so an I/O or
+// permission problem is not reported to the client (or hidden) as a 404.
+func fileError(err error, msg, path string) error {
+	log.Default().WithName("webserver").Error(err, msg, "path", path)
+	return echo.NewHTTPError(http.StatusInternalServerError, "failed to load web UI")
+}
+
 func (s *Server) serveIndexHTML(c *echo.Context, path string, file http.File, stat fs.FileInfo) error {
 	entry, ok := s.indexCache.Load(path)
 	cached, _ := entry.(cachedIndex)
 	if !ok || !cached.modTime.Equal(stat.ModTime()) || cached.size != stat.Size() {
 		body, err := io.ReadAll(file)
 		if err != nil {
-			log.Default().WithName("webserver").Error(err, "reading index.html", "path", path)
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load web UI")
+			return fileError(err, "reading index.html", path)
 		}
 		injected, headFound := InjectUIMode(body, s.config.UI)
 		if !headFound {
 			log.Default().WithName("webserver").Warn("index.html has no </head>; UI mode script prepended", "path", path)
 		}
-		cached = cachedIndex{modTime: stat.ModTime(), size: stat.Size(), body: injected}
+		sum := sha256.Sum256(injected)
+		cached = cachedIndex{
+			modTime: stat.ModTime(),
+			size:    stat.Size(),
+			body:    injected,
+			etag:    `"` + hex.EncodeToString(sum[:16]) + `"`,
+		}
 		s.indexCache.Store(path, cached)
 	}
-	// index.html carries the server-side UI mode: always revalidate so a mode
-	// change after restart is not hidden by a browser or proxy cache.
-	c.Response().Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(c.Response(), c.Request(), stat.Name(), stat.ModTime(), bytes.NewReader(cached.body))
+	// index.html carries the server-side UI mode, so it is validated by an ETag
+	// of the injected body rather than the source file's modification time:
+	// after a restart with another mode, a cached copy no longer matches and
+	// the browser or proxy gets the new body instead of a 304.
+	h := c.Response().Header()
+	h.Set("Cache-Control", "no-cache")
+	h.Set("ETag", cached.etag)
+	// Zero modtime: no Last-Modified, so If-Modified-Since cannot yield a stale 304.
+	http.ServeContent(c.Response(), c.Request(), stat.Name(), time.Time{}, bytes.NewReader(cached.body))
 	return nil
 }
 

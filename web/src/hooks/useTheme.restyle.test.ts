@@ -41,4 +41,17 @@ describe("useTheme restyle", () => {
 
     expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
+
+  it("removes the dark class when toggled to light in classic mode", () => {
+    document.documentElement.dataset.ui = "classic";
+    localStorage.setItem("sreportal-theme", "dark");
+    const { result } = renderHook(() => useTheme());
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    act(() => result.current.toggle()); // dark -> system
+    act(() => result.current.toggle()); // system -> light
+
+    expect(result.current.mode).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
 });

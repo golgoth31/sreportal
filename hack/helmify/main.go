@@ -322,7 +322,7 @@ var errUIModeAnchorNotFound = errors.New(
 //   - literal `value: classic` copied from config/manager/manager.yaml, or the
 //     helmify-generated `.Values.controllerManager.manager.env.sreportalUi`
 //     form: rewritten to read .Values.ui;
-//   - any other existing SREPORTAL_UI entry: left alone (hand-edited);
+//   - any other existing SREPORTAL_UI entry: left alone (hand-edited), with a note on stderr;
 //   - absent: inserted after SREPORTAL_CONTROLLER_SA.
 //
 // It fails when none applies, so `make helm` cannot silently ship a chart
@@ -345,6 +345,8 @@ func injectUIModeEnv(content string) (string, error) {
 	}
 
 	if strings.Contains(content, "name: SREPORTAL_UI") {
+		fmt.Fprintln(os.Stderr, "helmify: note: deployment.yaml has a custom SREPORTAL_UI env entry; "+
+			"left as is, so the `ui` chart value does not apply")
 		return content, nil
 	}
 

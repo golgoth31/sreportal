@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -370,4 +373,25 @@ func TestInjectUIModeEnv_WhenHandEdited_ReturnsUnchanged(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, input, got)
+}
+
+func TestPatchFileE_TransformError_LeavesFileUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "deployment.yaml")
+	original := "        - name: SOMETHING_ELSE\n          value: x\n"
+	require.NoError(t, os.WriteFile(path, []byte(original), 0o644))
+
+	err := patchFileE(path, injectUIModeEnv)
+
+	require.ErrorIs(t, err, errUIModeAnchorNotFound)
+	assert.Contains(t, err.Error(), path)
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, original, string(data))
+}
+
+func TestInjectUIModeValue_RunTwice_IsIdempotent(t *testing.T) {
+	once := injectUIModeValue("kubernetesClusterDomain: cluster.local\n")
+
+	assert.Equal(t, once, injectUIModeValue(once))
+	assert.Equal(t, 1, strings.Count(once, "\nui: classic\n"))
 }
