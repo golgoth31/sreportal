@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.42.0](https://github.com/golgoth31/sreportal/compare/v1.41.0...v1.42.0) (2026-12-21)
+
+
+### Features
+
+* **web:** make restyle the only UI and drop SREPORTAL_UI ([#419](https://github.com/golgoth31/sreportal/issues/419)) ([2568976](https://github.com/golgoth31/sreportal/commit/25689762f027fe53e73baef0f568dca80916d2ee))
+
 ## [1.41.0](https://github.com/golgoth31/sreportal/compare/v1.40.2...v1.41.0) (2026-12-21)
 
 
