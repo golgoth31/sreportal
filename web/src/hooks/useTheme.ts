@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { readStorage, writeStorage } from "@/lib/storage";
+import { isRestyleActive } from "@/lib/uiMode";
 
 export type ThemeMode = "light" | "dark" | "system";
 
@@ -16,6 +17,11 @@ function getInitialMode(): ThemeMode {
 }
 
 function applyTheme(mode: ThemeMode) {
+  if (isRestyleActive()) {
+    document.documentElement.classList.add("dark");
+    return;
+  }
+
   const isDark =
     mode === "dark" ||
     (mode === "system" &&
