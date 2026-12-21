@@ -66,8 +66,9 @@ type builtSource struct {
 // RBAC for every resource the native external-dns sources read. These markers
 // are the single source of truth now that the hand-rolled resolvers are gone.
 // The ServiceSource additionally builds EndpointSlice/Pod/Node informers for
-// ClusterIP/NodePort scopes.
-// +kubebuilder:rbac:groups="",resources=services;pods;nodes,verbs=get;list;watch
+// ClusterIP/NodePort scopes. Gateway API route sources start a cluster-wide
+// Namespace informer to resolve route parents.
+// +kubebuilder:rbac:groups="",resources=services;pods;nodes;namespaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=networking.istio.io,resources=gateways;virtualservices,verbs=get;list;watch
