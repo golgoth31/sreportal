@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.40.2](https://github.com/golgoth31/sreportal/compare/v1.40.1...v1.40.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **dns:** grant namespaces RBAC for Gateway sources ([#415](https://github.com/golgoth31/sreportal/issues/415)) ([720053c](https://github.com/golgoth31/sreportal/commit/720053c5d4740a2fac6dcae8f017a1cd9d8d2cc9)), refs [#414](https://github.com/golgoth31/sreportal/issues/414)
+
 ## [1.40.1](https://github.com/golgoth31/sreportal/compare/v1.40.0...v1.40.1) (2026-12-20)
 
 
