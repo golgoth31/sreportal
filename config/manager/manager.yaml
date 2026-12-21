@@ -79,8 +79,6 @@ spec:
                 secretKeyRef:
                   name: secret
                   key: HEADER_API_KEY
-            - name: SREPORTAL_UI
-              value: classic
           ports: []
           securityContext:
             readOnlyRootFilesystem: true

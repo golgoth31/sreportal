@@ -5,14 +5,7 @@ weight: 5
 
 SRE Portal includes a React single-page application served directly by the operator.
 
-## UI modes
-
-The operator serves two skins of the same pages and navigation:
-
-- `classic` (default): the Soft Material UI
-- `restyle`: a denser dark skin of the same views
-
-Select the skin with the `SREPORTAL_UI` environment variable (`classic` or `restyle`, case-insensitive). Empty values keep `classic`. Unknown values also keep `classic`, and the operator logs an error at startup. With Helm, set `controllerManager.manager.env.sreportalUi: restyle` in chart values. For local Vite development, set `SREPORTAL_UI=restyle` or `VITE_SREPORTAL_UI=restyle` in the shell or in a `web/.env` file. A `SREPORTAL_UI` that is non-empty after trimming takes precedence over `VITE_SREPORTAL_UI`.
+The dashboard uses a dense layout with a light/dark/system theme toggle.
 
 ![SRE Portal Web UI](/assets/img/dark/links.png)
 

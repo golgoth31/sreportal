@@ -74,11 +74,6 @@ type Config struct {
 	// WebFS is an optional embedded filesystem for the web UI
 	WebFS fs.FS
 
-	// UI selects the web UI skin: "classic" (default) or "restyle".
-	// Unknown values resolve to classic without logging (see ParseUIMode, which
-	// cmd/main.go uses to report them at startup).
-	UI string
-
 	// Gatherer is the Prometheus metrics gatherer for the MetricsService
 	Gatherer prometheus.Gatherer
 
@@ -337,23 +332,17 @@ func (s *Server) serveIndexHTML(c *echo.Context, path string, file http.File, st
 		if err != nil {
 			return fileError(err, "reading index.html", path)
 		}
-		injected, headFound := InjectUIMode(body, s.config.UI)
-		if !headFound {
-			log.Default().WithName("webserver").Warn("index.html has no </head>; UI mode script prepended", "path", path)
-		}
-		sum := sha256.Sum256(injected)
+		sum := sha256.Sum256(body)
 		cached = cachedIndex{
 			modTime: stat.ModTime(),
 			size:    stat.Size(),
-			body:    injected,
+			body:    body,
 			etag:    `"` + hex.EncodeToString(sum[:16]) + `"`,
 		}
 		s.indexCache.Store(path, cached)
 	}
-	// index.html carries the server-side UI mode, so it is validated by an ETag
-	// of the injected body rather than the source file's modification time:
-	// after a restart with another mode, a cached copy no longer matches and
-	// the browser or proxy gets the new body instead of a 304.
+	// index.html is validated by an ETag of the served body rather than the
+	// source file's modification time, so a cached copy cannot yield a stale 304.
 	h := c.Response().Header()
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", cached.etag)

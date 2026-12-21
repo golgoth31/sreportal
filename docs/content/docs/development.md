@@ -55,7 +55,7 @@ This page covers the development workflow for contributing to SRE Portal.
 | `make install-web` | Install npm dependencies (`npm install`) |
 | `make build-web` | Build the React app for production (Vite) |
 | `npm test --prefix web` | Run web UI unit tests (Vitest) |
-| `SREPORTAL_UI=restyle npm run dev --prefix web` | Run the Vite UI with the restyle skin |
+| `npm run dev --prefix web` | Run the Vite UI |
 
 ### Deployment
 

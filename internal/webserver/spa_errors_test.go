@@ -24,7 +24,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -90,7 +89,7 @@ func (fakeInfo) Sys() any           { return nil }
 
 func serveStatus(t *testing.T, fsys fs.FS, path string) int {
 	t.Helper()
-	handler := webserver.New(webserver.Config{WebFS: fsys, UI: webserver.UIRestyle}, nil, nil, nil).Handler()
+	handler := webserver.New(webserver.Config{WebFS: fsys}, nil, nil, nil).Handler()
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec.Code
@@ -117,33 +116,33 @@ func TestSpaHandler_MissingIndex_Returns404(t *testing.T) {
 }
 
 func TestSpaHandler_PathThroughFile_FallsBackToIndex(t *testing.T) {
-	handler := newUIServer(t, webserver.UIRestyle)
+	handler := newUIServer(t)
 
 	body := getBody(t, handler, "/app.js/extra")
 
-	assert.Contains(t, body, `window.__SREPORTAL_UI__="restyle"`)
+	assert.Contains(t, body, "<title>SRE Portal</title>")
+	assert.NotContains(t, body, "__SREPORTAL_UI__")
 }
 
-func TestSpaHandler_IndexWithoutHead_PrependsScript(t *testing.T) {
-	handler := newUIServerWithIndex(t, webserver.UIRestyle, "<body>no head</body>")
+func TestSpaHandler_IndexWithoutHead_ServesDocumentUnchanged(t *testing.T) {
+	handler := newUIServerWithIndex(t, "<body>no head</body>")
 
 	body := getBody(t, handler, "/")
 
-	assert.True(t, strings.HasPrefix(body, `<script>window.__SREPORTAL_UI__="restyle";`))
-	assert.Contains(t, body, "<body>no head</body>")
+	assert.Equal(t, "<body>no head</body>", body)
 }
 
-func TestSpaHandler_UppercaseHead_InjectsBeforeIt(t *testing.T) {
-	handler := newUIServerWithIndex(t, webserver.UIRestyle, "<HTML><HEAD><TITLE>x</TITLE></HEAD></HTML>")
+func TestSpaHandler_UppercaseHead_ServesDocumentUnchanged(t *testing.T) {
+	indexHTML := "<HTML><HEAD><TITLE>x</TITLE></HEAD></HTML>"
+	handler := newUIServerWithIndex(t, indexHTML)
 
 	body := getBody(t, handler, "/")
 
-	assert.Less(t, strings.Index(body, "__SREPORTAL_UI__"), strings.Index(body, "</HEAD>"))
-	assert.True(t, strings.HasPrefix(body, "<HTML>"))
+	assert.Equal(t, indexHTML, body)
 }
 
 func TestSpaHandler_IndexRoutes_SetNoCacheAndETag(t *testing.T) {
-	handler := newUIServer(t, webserver.UIRestyle)
+	handler := newUIServer(t)
 
 	for _, path := range []string{"/", "/index.html", "/main/links"} {
 		rec := httptest.NewRecorder()
@@ -157,7 +156,7 @@ func TestSpaHandler_IndexRoutes_SetNoCacheAndETag(t *testing.T) {
 }
 
 func TestSpaHandler_MatchingETag_Returns304(t *testing.T) {
-	handler := newUIServer(t, webserver.UIRestyle)
+	handler := newUIServer(t)
 	first := httptest.NewRecorder()
 	handler.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/", nil))
 
@@ -169,30 +168,11 @@ func TestSpaHandler_MatchingETag_Returns304(t *testing.T) {
 	assert.Equal(t, http.StatusNotModified, rec.Code)
 }
 
-func TestSpaHandler_ModeChange_ETagNoLongerMatches(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html><head></head></html>"), 0o644))
-	classic := webserver.New(webserver.Config{WebRoot: dir, UI: webserver.UIClassic}, nil, nil, nil).Handler()
-	restyle := webserver.New(webserver.Config{WebRoot: dir, UI: webserver.UIRestyle}, nil, nil, nil).Handler()
-
-	first := httptest.NewRecorder()
-	classic.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/", nil))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("If-None-Match", first.Header().Get("ETag"))
-	req.Header.Set("If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
-	rec := httptest.NewRecorder()
-	restyle.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `window.__SREPORTAL_UI__="restyle"`)
-}
-
 func TestSpaHandler_CacheKey_ModTimeOnlyChangeRefreshes(t *testing.T) {
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.html")
 	require.NoError(t, os.WriteFile(indexPath, []byte("<html><head><title>aa</title></head></html>"), 0o644))
-	handler := webserver.New(webserver.Config{WebRoot: dir, UI: webserver.UIRestyle}, nil, nil, nil).Handler()
+	handler := webserver.New(webserver.Config{WebRoot: dir}, nil, nil, nil).Handler()
 	require.Contains(t, getBody(t, handler, "/"), "<title>aa</title>")
 
 	// Same size, new content and modTime.
@@ -209,7 +189,7 @@ func TestSpaHandler_CacheKey_SizeOnlyChangeRefreshes(t *testing.T) {
 	require.NoError(t, os.WriteFile(indexPath, []byte("<html><head><title>a</title></head></html>"), 0o644))
 	fixed := time.Now().Add(-time.Hour).Truncate(time.Second)
 	require.NoError(t, os.Chtimes(indexPath, fixed, fixed))
-	handler := webserver.New(webserver.Config{WebRoot: dir, UI: webserver.UIRestyle}, nil, nil, nil).Handler()
+	handler := webserver.New(webserver.Config{WebRoot: dir}, nil, nil, nil).Handler()
 	require.Contains(t, getBody(t, handler, "/"), "<title>a</title>")
 
 	// New size, same modTime.

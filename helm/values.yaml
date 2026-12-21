@@ -88,8 +88,6 @@ controllerManager:
         drop:
           - ALL
       readOnlyRootFilesystem: true
-    env:
-      sreportalUi: classic
     image:
       repository: ghcr.io/golgoth31/sreportal
       tag: 1.41.0
