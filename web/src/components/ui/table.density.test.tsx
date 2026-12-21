@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
 
-describe("table Soft Material density", () => {
+describe("table density", () => {
   it("uses density row tokens on head and tighter cell padding", () => {
     const { container } = render(
       <Table>

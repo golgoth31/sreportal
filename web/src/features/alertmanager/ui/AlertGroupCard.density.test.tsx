@@ -23,7 +23,7 @@ const group: AlertGroup = {
   ],
 };
 
-describe("AlertGroupCard Soft Material density", () => {
+describe("AlertGroupCard density", () => {
   it("uses mono for receivers, summary, and instance", async () => {
     const user = userEvent.setup();
     const queryClient = new QueryClient({

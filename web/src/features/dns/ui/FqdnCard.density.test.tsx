@@ -35,7 +35,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("Fqdn dense Soft Material table", () => {
+describe("Fqdn dense table", () => {
   it("uses one page-level headerless table across groups", () => {
     const { container } = renderWithTooltip(
       <FqdnGroupList

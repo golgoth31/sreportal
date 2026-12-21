@@ -5,6 +5,22 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SRE Portal</title>
+    <script>
+      // Apply the saved theme before first paint, so dark users get no light
+      // flash. Mirrors useTheme (key "sreportal-theme": light | dark | system).
+      (function () {
+        var mode = "system";
+        try {
+          mode = localStorage.getItem("sreportal-theme") || "system";
+        } catch (e) {}
+        var dark =
+          mode === "dark" ||
+          (mode !== "light" &&
+            !!window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

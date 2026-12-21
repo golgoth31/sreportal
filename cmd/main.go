@@ -872,6 +872,10 @@ func main() {
 			setupLog.Error(err, "unable to create sub filesystem for embedded web UI")
 			os.Exit(1)
 		}
+		if _, err := fs.Stat(subFS, "index.html"); err != nil {
+			// Without index.html every UI route answers 404; make that visible.
+			setupLog.Error(err, "embedded web UI has no index.html; was the web UI built before the binary?")
+		}
 		setupLog.Info("serving web UI from embedded filesystem")
 		webCfg.WebFS = subFS
 	}

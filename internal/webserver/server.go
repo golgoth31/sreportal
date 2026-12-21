@@ -139,9 +139,10 @@ type Server struct {
 }
 
 // cachedIndex is an index.html body with its content ETag, valid while the
-// source file's modification time and size are unchanged. Embedded files have a
-// zero modTime, so the ETag is what lets clients revalidate them. Embedded files never change; in dev
-// mode (WebRoot) an edit changes modTime or size and invalidates the entry.
+// source file's modification time and size are unchanged. Embedded files never
+// change and have a zero modTime, so the ETag is what lets clients revalidate
+// them. In dev mode (WebRoot) an edit changes modTime or size and invalidates
+// the entry.
 type cachedIndex struct {
 	modTime time.Time
 	size    int64

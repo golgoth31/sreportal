@@ -12,7 +12,7 @@ vi.mock("@/features/version/hooks/useVersion", () => ({
   useVersion: () => ({ version: "test" }),
 }));
 
-describe("RootLayout soft material shell", () => {
+describe("RootLayout shell", () => {
   it("app bar is opaque without backdrop blur", () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/"]}>

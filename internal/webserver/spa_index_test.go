@@ -23,6 +23,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,4 +79,56 @@ func getBody(t *testing.T, handler http.Handler, path string) string {
 	body, err := io.ReadAll(rec.Body)
 	require.NoError(t, err)
 	return string(body)
+}
+
+// After an upgrade the old ETag and a later If-Modified-Since must not yield a
+// stale 304: the browser would keep an index.html pointing at deleted assets.
+func TestSpaHandler_ChangedIndex_OldValidatorsReturnNewBody(t *testing.T) {
+	dir := t.TempDir()
+	indexPath := filepath.Join(dir, "index.html")
+	require.NoError(t, os.WriteFile(indexPath, []byte("<html><script src=\"/old.js\"></script></html>"), 0o644))
+	handler := webserver.New(webserver.Config{WebRoot: dir}, nil, nil, nil).Handler()
+
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, first.Code)
+	oldETag := first.Header().Get("ETag")
+	require.NotEmpty(t, oldETag)
+
+	newHTML := "<html><script src=\"/new-build.js\"></script></html>"
+	require.NoError(t, os.WriteFile(indexPath, []byte(newHTML), 0o644))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("If-None-Match", oldETag)
+	req.Header.Set("If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, newHTML, rec.Body.String())
+	assert.NotEqual(t, oldETag, rec.Header().Get("ETag"))
+}
+
+// Production serves the embedded FS, whose files have a zero modTime: the ETag
+// is the only validator.
+func TestSpaHandler_EmbeddedFS_UsesETagOnly(t *testing.T) {
+	webFS := fstest.MapFS{
+		"index.html": {Data: []byte("<html><head><title>SRE Portal</title></head></html>")},
+	}
+	handler := webserver.New(webserver.Config{WebFS: webFS}, nil, nil, nil).Handler()
+
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/main/links", nil))
+	require.Equal(t, http.StatusOK, first.Code)
+	etag := first.Header().Get("ETag")
+	assert.NotEmpty(t, etag)
+	assert.Empty(t, first.Header().Get("Last-Modified"))
+	assert.Equal(t, "no-cache", first.Header().Get("Cache-Control"))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusNotModified, rec.Code)
 }

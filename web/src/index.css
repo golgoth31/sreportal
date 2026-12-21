@@ -128,6 +128,7 @@
     --font-heading: var(--font-sans);
 }
 
+/* Card chrome: single source for <Card> and feature cards. */
 @utility surface {
     border-radius: var(--radius);
     border: 1px solid var(--border);
@@ -136,6 +137,7 @@
     box-shadow: var(--elevation-1);
 }
 
+/* Hover lift for clickable surfaces. */
 @utility surface-interactive {
     transition-property: box-shadow, border-color;
     transition-duration: 150ms;
@@ -145,6 +147,7 @@
     }
 }
 
+/* Floating overlay chrome shared by popover, select and chart tooltip. */
 @utility surface-overlay {
     border-radius: var(--radius);
     border: 1px solid var(--border);
@@ -162,9 +165,6 @@
     font-feature-settings: "ss01", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    background: var(--background);
-    color: var(--foreground);
-    font-size: 13px;
     }
   html {
     @apply font-sans;
@@ -172,34 +172,52 @@
   code, kbd, samp, pre {
     @apply font-mono;
     }
-  .font-display {
-    font-family: var(--font-sans);
+}
+
+/*
+ * Dense, flat, square shell over the shadcn defaults.
+ * Deliberately unlayered: unlayered rules beat every Tailwind layer, so these
+ * win over utility classes on the same element (h-12 on the header, text-sm and
+ * py-1 on table cells, text-3xl/tracking-tight on page titles). Moving them
+ * into @layer base lets those utilities win again. --radius: 0px and
+ * --elevation-*: none are part of the same design; do not "restore" them.
+ */
+body {
+    font-size: 13px;
+}
+
+.font-display {
+    font-family: var(--font-display);
     font-style: normal;
     font-weight: 600;
     letter-spacing: -0.03em;
-    }
-  header {
+}
+
+header {
     height: 2.75rem;
     box-shadow: none;
     background: var(--card);
-    }
-  [data-slot="card"],
-  [data-slot="button"],
-  [data-slot="badge"],
-  [data-slot="input"] {
+}
+
+[data-slot="card"],
+[data-slot="button"],
+[data-slot="badge"],
+[data-slot="input"] {
     border-radius: 0;
     box-shadow: none;
-    }
-  [data-slot="table"] {
+}
+
+[data-slot="table"] {
     font-size: 13px;
-    }
-  [data-slot="table"] th,
-  [data-slot="table"] td {
+}
+
+[data-slot="table"] th,
+[data-slot="table"] td {
     height: var(--row-height);
     padding-top: 0;
     padding-bottom: 0;
-    }
-  h1.font-display {
+}
+
+h1.font-display {
     font-size: 1.25rem;
-    }
 }
