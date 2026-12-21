@@ -132,7 +132,7 @@ Each flow displays a **used** indicator (green check or red cross) showing wheth
 
 Click on any connected service to navigate to it and explore its own flows — this allows depth-first exploration without needing a multi-level BFS view.
 
-![Flow Explorer tab](/assets/img/dark/netpol-flow-explorer.png)
+![Flow Explorer tab with api-server selected](/assets/img/dark/netpol-impact.png)
 
 ## MCP Server
 

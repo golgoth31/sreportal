@@ -17,7 +17,7 @@ export function StatusBanner({ status, dataUpdatedAt }: StatusBannerProps) {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <StatusDot status={status} />
-          <span className="font-display italic text-2xl tracking-tight">{message}</span>
+          <span className="font-display text-2xl tracking-tight">{message}</span>
         </div>
         {dataUpdatedAt > 0 && (
           <span className="text-[11px] font-mono uppercase tracking-wider opacity-70">

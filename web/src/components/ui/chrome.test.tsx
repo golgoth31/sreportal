@@ -12,7 +12,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-describe("soft material chrome", () => {
+describe("component chrome", () => {
   it("button root does not use translate-y press motion", () => {
     const { container } = render(<Button>Save</Button>);
     const btn = container.querySelector('[data-slot="button"]');
@@ -47,7 +47,7 @@ describe("soft material chrome", () => {
     expect(el?.className).not.toMatch(/rounded-lg/);
   });
 
-  it("tooltip uses Soft Material overlay surface, not inverted foreground", () => {
+  it("tooltip uses the overlay surface, not inverted foreground", () => {
     const { container } = render(
       <TooltipProvider>
         <Tooltip defaultOpen>

@@ -18,6 +18,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   ListPortalsResponseSchema,
   PortalSchema,
+  PortalFeaturesSchema,
   RemoteSyncStatusSchema,
 } from "../src/gen/sreportal/v1/portal_pb.js";
 import {
@@ -64,6 +65,13 @@ import {
   IncidentSeverity,
 } from "../src/gen/sreportal/v1/status_pb.js";
 import {
+  ListScalersResponseSchema,
+  ScalerSchema,
+  ScalerPeriodSchema,
+  ScalerResourceSchema,
+  ScalerStepSchema,
+} from "../src/gen/sreportal/v1/scaler_pb.js";
+import {
   ListImagesResponseSchema,
   ImageSchema,
   WorkloadRefSchema,
@@ -107,6 +115,11 @@ const portalsResponse = create(ListPortalsResponseSchema, {
     create(PortalSchema, {
       name: "main", title: "Main Portal", main: true, subPath: "",
       namespace: "default", ready: true, url: "", isRemote: false,
+      // Every page on, so the sidebar shows the full navigation.
+      features: create(PortalFeaturesSchema, {
+        dns: true, releases: true, networkPolicy: true, alerts: true,
+        statusPage: true, imageInventory: true, cloudScaler: true,
+      }),
     }),
     create(PortalSchema, {
       name: "staging", title: "Staging", main: false, subPath: "staging",
@@ -406,6 +419,81 @@ const imagesResponse = create(ListImagesResponseSchema, {
   totalCount: 6,
 });
 
+// Scalers (KubeCloudScaler schedules)
+const officeHours = [
+  create(ScalerPeriodSchema, {
+    name: "nights", type: "down", timezone: "Europe/Paris", recurring: true,
+    days: ["mon", "tue", "wed", "thu", "fri"], start: "20:00", end: "07:00",
+    gracePeriod: "120s",
+  }),
+  create(ScalerPeriodSchema, {
+    name: "weekend", type: "down", timezone: "Europe/Paris", recurring: true,
+    days: ["sat", "sun"], start: "00:00", end: "23:59",
+  }),
+];
+
+const scalersResponse = create(ListScalersResponseSchema, {
+  lastSynced: timestampFromDate(ago(20)),
+  scalers: [
+    create(ScalerSchema, {
+      portal: "main", kind: "K8s", name: "staging-workloads", uid: "s1",
+      generation: 3, observedGeneration: 3, ready: "True",
+      periodType: "down", periodName: "nights", inWindow: true,
+      lastTransition: timestampFromDate(ago(3 * 3600)),
+      nextTransition: timestampFromDate(new Date(now.getTime() + 9 * 3600 * 1000)),
+      nextTransitionTimezone: "Europe/Paris",
+      resourceTypes: ["deployments", "statefulsets", "cronjobs"],
+      namespaces: ["staging", "preview"],
+      periods: officeHours,
+      successCount: 14,
+      success: [
+        create(ScalerResourceSchema, { kind: "Deployment", namespace: "staging", name: "api", detail: "3 -> 0" }),
+        create(ScalerResourceSchema, { kind: "Deployment", namespace: "staging", name: "web", detail: "2 -> 0" }),
+        create(ScalerResourceSchema, { kind: "StatefulSet", namespace: "preview", name: "postgres", detail: "1 -> 0" }),
+      ],
+    }),
+    create(ScalerSchema, {
+      portal: "main", kind: "Gcp", name: "ci-runners", uid: "s2",
+      generation: 5, observedGeneration: 5, ready: "True",
+      periodType: "up", periodName: "noaction", inWindow: false,
+      projectId: "acme-ci", region: "europe-west1",
+      resourceTypes: ["vm-instances"],
+      lastTransition: timestampFromDate(ago(10 * 3600)),
+      nextTransition: timestampFromDate(new Date(now.getTime() + 2 * 3600 * 1000)),
+      nextTransitionTimezone: "Europe/Paris",
+      periods: officeHours,
+      successCount: 6,
+    }),
+    create(ScalerSchema, {
+      portal: "main", kind: "K8s", name: "analytics-batch", uid: "s3",
+      generation: 2, observedGeneration: 2, ready: "False",
+      readyReason: "ScaleFailed", readyMessage: "1 resource failed to scale",
+      periodType: "down", periodName: "weekend", inWindow: true, failing: true,
+      namespaces: ["analytics"], resourceTypes: ["deployments"],
+      periods: officeHours,
+      successCount: 3, failedCount: 1,
+      failed: [
+        create(ScalerResourceSchema, {
+          kind: "Deployment", namespace: "analytics", name: "spark-driver",
+          detail: "admission webhook denied the request: minReplicas is 1",
+        }),
+      ],
+    }),
+    create(ScalerSchema, {
+      portal: "main", kind: "Flow", name: "dev-environment", uid: "s4",
+      generation: 1, observedGeneration: 1, ready: "True",
+      periodType: "up", periodName: "office-hours", inWindow: true,
+      periods: officeHours,
+      successCount: 9,
+      steps: [
+        create(ScalerStepSchema, { name: "databases", kind: "K8s", periodType: "up", periodName: "office-hours", ready: "True", successCount: 2 }),
+        create(ScalerStepSchema, { name: "gke-node-pool", kind: "Gcp", periodType: "up", periodName: "office-hours", ready: "True", successCount: 1 }),
+        create(ScalerStepSchema, { name: "applications", kind: "K8s", periodType: "up", periodName: "office-hours", ready: "True", successCount: 6 }),
+      ],
+    }),
+  ],
+});
+
 // ── Route matching ─────────────────────────────────────────────────────
 
 const API_ROUTES: Array<{ pattern: RegExp; schema: DescMessage; msg: MessageShape<DescMessage> }> = [
@@ -421,11 +509,19 @@ const API_ROUTES: Array<{ pattern: RegExp; schema: DescMessage; msg: MessageShap
   { pattern: /StatusService\/ListMaintenances/, schema: ListMaintenancesResponseSchema, msg: maintenancesResponse },
   { pattern: /StatusService\/ListIncidents/, schema: ListIncidentsResponseSchema, msg: incidentsResponse },
   { pattern: /ImageService\/ListImages/, schema: ListImagesResponseSchema, msg: imagesResponse },
+  { pattern: /ScalerService\/ListScalers/, schema: ListScalersResponseSchema, msg: scalersResponse },
 ];
 
 // ── Pages to screenshot ────────────────────────────────────────────────
 
-const PAGES = [
+const PAGES: Array<{
+  name: string;
+  path: string;
+  waitFor: string;
+  tab?: string;
+  /** Resource to search and pick in the Flow Explorer. */
+  select?: string;
+}> = [
   { name: "links", path: "/main/links", waitFor: "text=api.example.com" },
   { name: "alerts", path: "/main/alerts", waitFor: "text=HighCPU" },
   { name: "dashboard", path: "/main/dashboard", waitFor: "text=Portal Statistics" },
@@ -434,9 +530,15 @@ const PAGES = [
   { name: "netpol-matrix", path: "/main/netpol", waitFor: "text=api-server", tab: "flow matrix" },
   { name: "netpol-cross-ns", path: "/main/netpol", waitFor: "text=Cross-Namespace Flows", tab: "cross-namespace" },
   { name: "netpol-flow-explorer", path: "/main/netpol", waitFor: "text=Select a service or resource", tab: "flow explorer" },
+  // Flow Explorer with a resource picked: the butterfly layout of its flows.
+  { name: "netpol-impact", path: "/main/netpol", waitFor: "text=Incoming", tab: "flow explorer", select: "api-server" },
+  { name: "scalers", path: "/main/scalers", waitFor: "text=staging-workloads" },
   { name: "status-components", path: "/main/status", waitFor: "text=API Server", tab: "components" },
   { name: "status-incidents", path: "/main/status", waitFor: "text=Elevated Auth Latency", tab: "incidents" },
   { name: "status-maintenance", path: "/main/status", waitFor: "text=PostgreSQL 16 Upgrade", tab: "maintenance" },
+  // Standalone status page, outside the portal shell.
+  { name: "status-public", path: "/status/main", waitFor: "text=API Server" },
+  { name: "help", path: "/help", waitFor: "text=MCP Server Integration" },
 ];
 
 // ── Theme variants ─────────────────────────────────────────────────────
@@ -508,7 +610,7 @@ async function main() {
         return route.continue();
       });
 
-      for (const { name, path: pagePath, waitFor, tab } of PAGES) {
+      for (const { name, path: pagePath, waitFor, tab, select } of PAGES) {
         console.log(`  Capturing ${name}...`);
         await page.goto(`${baseUrl}${pagePath}`, { waitUntil: "networkidle" });
 
@@ -526,6 +628,12 @@ async function main() {
             await tabTrigger.click();
             await page.waitForTimeout(300);
           }
+        }
+
+        if (select) {
+          await page.getByPlaceholder("Search a resource...").fill(select);
+          await page.getByRole("option", { name: new RegExp(select, "i") }).first().click();
+          await page.waitForTimeout(300);
         }
 
         try {

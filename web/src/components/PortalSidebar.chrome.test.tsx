@@ -26,7 +26,7 @@ const portal: Portal = {
   },
 };
 
-describe("PortalSidebar soft material", () => {
+describe("PortalSidebar chrome", () => {
   beforeEach(() => {
     localStorage.clear();
   });

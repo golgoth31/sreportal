@@ -18,7 +18,7 @@ interface ImageGroupCardProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** Group header + data rows for a parent page-level Soft Material table. */
+/** Group header + data rows for a parent dense page-level table. */
 export function ImageGroupCard({ group, open, onOpenChange }: ImageGroupCardProps) {
   const { stats } = group;
 

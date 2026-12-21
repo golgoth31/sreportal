@@ -36,7 +36,7 @@ export function RootLayout() {
             <div className="flex items-center gap-2 shrink-0">
               <SrePortalIcon className="size-5" />
               <span className="font-display text-lg leading-none tracking-tight">
-                SRE <span className="italic text-primary">Portal</span>
+                SRE <span className="text-primary">Portal</span>
               </span>
             </div>
             <span className="h-6 w-px bg-border/80 shrink-0" aria-hidden="true" />

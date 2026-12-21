@@ -123,7 +123,7 @@ function FlowColumn({
     <div className="flex-1 min-w-0">
       <h3 className="text-sm font-medium text-muted-foreground mb-2">{title}</h3>
       {items.length === 0 ? (
-        <p className="text-xs text-muted-foreground italic px-3 py-4">{emptyLabel}</p>
+        <p className="text-xs text-muted-foreground px-3 py-4">{emptyLabel}</p>
       ) : (
         <div className="space-y-2 max-h-[60vh] overflow-y-auto">
           {[...grouped.entries()].map(([ns, groupItems]) => (

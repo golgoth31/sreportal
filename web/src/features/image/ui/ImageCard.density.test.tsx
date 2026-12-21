@@ -54,7 +54,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("Image dense Soft Material table", () => {
+describe("Image dense table", () => {
   it("uses one page-level headerless table across groups", () => {
     const { container } = renderWithTooltip(
       <ImageGroupList

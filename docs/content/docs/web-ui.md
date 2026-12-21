@@ -5,14 +5,7 @@ weight: 5
 
 SRE Portal includes a React single-page application served directly by the operator.
 
-## UI modes
-
-The operator serves two skins of the same pages and navigation:
-
-- `classic` (default): the Soft Material UI
-- `restyle`: a denser dark skin of the same views
-
-Select the skin with the `SREPORTAL_UI` environment variable (`classic` or `restyle`, case-insensitive). Empty values keep `classic`. Unknown values also keep `classic`, and the operator logs an error at startup. With Helm, set `controllerManager.manager.env.sreportalUi: restyle` in chart values. For local Vite development, set `SREPORTAL_UI=restyle` or `VITE_SREPORTAL_UI=restyle` in the shell or in a `web/.env` file. A `SREPORTAL_UI` that is non-empty after trimming takes precedence over `VITE_SREPORTAL_UI`.
+The dashboard uses a dense layout with a light/dark/system theme toggle.
 
 ![SRE Portal Web UI](/assets/img/dark/links.png)
 
@@ -40,6 +33,7 @@ Then open [http://localhost:8090](http://localhost:8090) in your browser.
 | `/:portalName/images` | Displays Docker image inventory grouped by registry |
 | `/:portalName/scalers` | Displays kubecloudscaler resources (K8s, Gcp, Flow) with schedules and status |
 | `/help` | MCP setup instructions (all MCP endpoints) and available tools |
+| `/status/:portalName` | Standalone status page for the portal, without the portal sidebar and header |
 
 The root URL redirects to the `main` portal's links page. Each portal has its own DNS (links), Dashboard, Network Policies, and (when applicable) Releases and Alerts routes.
 
@@ -132,6 +126,8 @@ Features:
 - **Schedule error**: when periods cannot be evaluated (for example an invalid timezone), the card shows a "Schedule unparseable" warning instead of looking idle
 - **Sync error banner**: a warning above the list explains when data may be incomplete or stale (CRDs not installed, remote sync failed, remote portal without scalers) and shows when it was last synced. If a refresh fails, the last known list stays visible below the error
 
+![Scalers Page](/assets/img/dark/scalers.png)
+
 ### Status Page
 
 The Status page provides a real-time view of platform health, organized into three tabs:
@@ -141,6 +137,10 @@ The Status page provides a real-time view of platform health, organized into thr
 - **Maintenance** — scheduled and in-progress maintenance windows with affected components and time ranges
 
 ![Status Page — Components](/assets/img/dark/status-components.png)
+
+The same page is also served standalone at `/status/:portalName`, without the portal sidebar and header, so it can be shared as a public status page:
+
+![Standalone Status Page](/assets/img/light/status-public.png)
 
 See [Status Page](../statuspage) for CRD definitions and API details.
 
@@ -156,6 +156,8 @@ The toolbar includes a theme toggle button that cycles between light, dark, and 
 
 The Dashboard page displays key metrics from the operator's Prometheus registry in visual charts, providing an at-a-glance overview of reconciliation rates, FQDN counts, active alerts, and HTTP request rates.
 
+![Dashboard Page](/assets/img/dark/dashboard.png)
+
 ### Help / MCP Page
 
 The Help page (`/help`) provides:
@@ -163,6 +165,8 @@ The Help page (`/help`) provides:
 - Tools: `search_fqdns`, `list_portals`, `get_fqdn_details` (DNS); `list_alerts` (Alerts); `list_metrics` (Metrics); `list_releases` (Releases); `list_network_flows`, `get_service_flows` (Network flows); `list_images` (Image inventory); `list_scalers` (Scalers)
 - Setup instructions for Claude Desktop, Claude Code, and Cursor with copy-to-clipboard config snippets
 - Example queries to try with an AI assistant
+
+![Help / MCP Page](/assets/img/dark/help.png)
 
 ## Technology Stack
 

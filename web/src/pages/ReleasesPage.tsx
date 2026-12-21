@@ -107,7 +107,7 @@ export function ReleasesPage() {
       {/* Header with day navigation */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="font-display text-3xl tracking-tight">
-          Recent <span className="italic text-primary">releases</span>
+          Recent <span className="text-primary">releases</span>
         </h1>
 
         <div className="flex items-center gap-2 ml-auto flex-wrap justify-end">

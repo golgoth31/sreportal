@@ -839,14 +839,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	rawUIMode := os.Getenv("SREPORTAL_UI")
-	uiMode, uiModeOK := webserver.ParseUIMode(rawUIMode)
-	if !uiModeOK {
-		setupLog.Error(nil, "unknown SREPORTAL_UI value, falling back to classic",
-			"value", rawUIMode, "allowed", []string{webserver.UIClassic, webserver.UIRestyle})
-	}
-	setupLog.Info("web UI mode", "mode", uiMode)
-
 	// Start the web server in a goroutine
 	webCfg := webserver.Config{
 		Address:             webAddr,
@@ -867,7 +859,6 @@ func main() {
 		StatusPageService:   statuspagesvc.NewService(mgr.GetClient(), portalNamespace),
 		EmojiReader:         emojiStore,
 		AuthChain:           authChain,
-		UI:                  uiMode,
 	}
 	if devMode {
 		setupLog.Info("dev mode enabled: serving web UI from filesystem", "web-root", webRoot)
@@ -880,6 +871,10 @@ func main() {
 		if err != nil {
 			setupLog.Error(err, "unable to create sub filesystem for embedded web UI")
 			os.Exit(1)
+		}
+		if _, err := fs.Stat(subFS, "index.html"); err != nil {
+			// Without index.html every UI route answers 404; make that visible.
+			setupLog.Error(err, "embedded web UI has no index.html; was the web UI built before the binary?")
 		}
 		setupLog.Info("serving web UI from embedded filesystem")
 		webCfg.WebFS = subFS

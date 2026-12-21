@@ -13,7 +13,7 @@ interface FqdnGroupCardProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** Group header + data rows for a parent page-level Soft Material table. */
+/** Group header + data rows for a parent dense page-level table. */
 export function FqdnGroupCard({ group, open, onOpenChange }: FqdnGroupCardProps) {
   const isManual = group.source === "manual";
   const SourceIcon = isManual ? PencilIcon : DatabaseIcon;

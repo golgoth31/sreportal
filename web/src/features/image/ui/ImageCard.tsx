@@ -232,7 +232,7 @@ export function ImageCard({ image }: ImageCardProps) {
                 </p>
                 <WorkloadList workloads={preview} variant="compact" />
                 {remaining > 0 && (
-                  <p className="text-[11px] italic opacity-70">
+                  <p className="text-[11px] opacity-70">
                     +{remaining} more — click to view all
                   </p>
                 )}

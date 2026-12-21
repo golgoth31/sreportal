@@ -22,5 +22,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "src/lib/uiModeParse.ts"]
+  "include": ["vite.config.ts"]
 }

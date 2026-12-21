@@ -7,7 +7,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useTheme, type ThemeMode } from "@/hooks/useTheme";
-import { isRestyleActive } from "@/lib/uiMode";
 
 const ICONS: Record<ThemeMode, React.ReactNode> = {
   light: <SunIcon className="size-4" />,
@@ -23,9 +22,6 @@ const LABELS: Record<ThemeMode, string> = {
 
 export function ThemeToggle() {
   const { mode, toggle } = useTheme();
-
-  // The restyle skin is dark-only, so there is no theme to switch.
-  if (isRestyleActive()) return null;
 
   return (
     <Tooltip>
