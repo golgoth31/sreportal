@@ -17,6 +17,11 @@ export function resolveUiMode(): UiMode {
   return normalizeUiMode(import.meta.env.VITE_SREPORTAL_UI);
 }
 
+/** Reports whether the restyle skin was applied to the document at bootstrap. */
+export function isRestyleActive(): boolean {
+  return document.documentElement.dataset.ui === "restyle";
+}
+
 export function applyUiMode(mode: UiMode): void {
   document.documentElement.dataset.ui = mode;
   if (mode === "restyle") {

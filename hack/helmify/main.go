@@ -292,8 +292,6 @@ const extraVolumesValuesBlock = `extraVolumes: []
 extraVolumeMounts: []
 `
 
-// injectExtraVolumesBlock appends the extraVolumes/extraVolumeMounts configuration block
-// to values.yaml if it is not already present.
 const uiModeEnvBlock = `        - name: SREPORTAL_UI
           value: {{ .Values.ui | default "classic" | quote }}`
 
@@ -343,6 +341,8 @@ func injectUIModeValue(content string) string {
 	return content + "ui: classic\n"
 }
 
+// injectExtraVolumesBlock appends the extraVolumes/extraVolumeMounts configuration block
+// to values.yaml if it is not already present.
 func injectExtraVolumesBlock(content string) string {
 	if strings.Contains(content, "\nextraVolumes:") || strings.HasPrefix(content, "extraVolumes:") {
 		return content

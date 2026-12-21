@@ -17,6 +17,7 @@ limitations under the License.
 package webserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -130,6 +132,17 @@ type Server struct {
 	client         client.Client
 	operatorConfig *config.OperatorConfig
 	httpServer     *http.Server
+
+	// indexCache holds UI-mode-injected index.html bodies keyed by served path.
+	indexCache sync.Map // map[string]cachedIndex
+}
+
+// cachedIndex is an injected index.html body, valid while the source file's
+// modification time and size are unchanged (embedded files never change).
+type cachedIndex struct {
+	modTime time.Time
+	size    int64
+	body    []byte
 }
 
 // New creates a new web server.
@@ -273,7 +286,7 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 		}
 
 		if stat.Name() == "index.html" {
-			return s.serveIndexHTML(c, file)
+			return s.serveIndexHTML(c, path, file, stat)
 		}
 
 		// Serve the file
@@ -282,16 +295,19 @@ func (s *Server) spaHandler(fileSystem http.FileSystem) echo.HandlerFunc {
 	}
 }
 
-func (s *Server) serveIndexHTML(c *echo.Context, file http.File) error {
-	body, err := io.ReadAll(file)
-	if err != nil {
-		return echo.ErrNotFound
+func (s *Server) serveIndexHTML(c *echo.Context, path string, file http.File, stat fs.FileInfo) error {
+	entry, ok := s.indexCache.Load(path)
+	cached, _ := entry.(cachedIndex)
+	if !ok || !cached.modTime.Equal(stat.ModTime()) || cached.size != stat.Size() {
+		body, err := io.ReadAll(file)
+		if err != nil {
+			return echo.ErrNotFound
+		}
+		cached = cachedIndex{modTime: stat.ModTime(), size: stat.Size(), body: InjectUIMode(body, s.config.UI)}
+		s.indexCache.Store(path, cached)
 	}
-	injected := InjectUIMode(body, s.config.UI)
-	c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
-	c.Response().WriteHeader(http.StatusOK)
-	_, err = c.Response().Write(injected)
-	return err
+	http.ServeContent(c.Response(), c.Request(), stat.Name(), stat.ModTime(), bytes.NewReader(cached.body))
+	return nil
 }
 
 // healthHandler returns the health status

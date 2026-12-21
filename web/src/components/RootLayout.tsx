@@ -7,7 +7,6 @@ import { hasRemoteSyncError } from "@/features/portal/domain/portal.types";
 import { usePortals } from "@/features/portal/hooks/usePortals";
 import { RemoteSyncStaleBanner } from "@/features/portal/ui/RemoteSyncStaleBanner";
 import { useVersion } from "@/features/version/hooks/useVersion";
-import { resolveUiMode } from "@/lib/uiMode";
 import { cn } from "@/lib/utils";
 import { PortalNav } from "./PortalNav";
 import { PortalSidebar } from "./PortalSidebar";
@@ -61,7 +60,7 @@ export function RootLayout() {
               >
                 <HelpCircleIcon className="size-4" />
               </NavLink>
-              {resolveUiMode() !== "restyle" && <ThemeToggle />}
+              <ThemeToggle />
             </div>
           </div>
         </header>
