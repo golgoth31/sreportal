@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.0](https://github.com/golgoth31/sreportal/compare/v1.40.2...v1.41.0) (2026-12-21)
+
+
+### Features
+
+* **web:** add restyle UI selectable via SREPORTAL_UI ([#417](https://github.com/golgoth31/sreportal/issues/417)) ([c84841a](https://github.com/golgoth31/sreportal/commit/c84841a24a265469f44c2c8e07fac47fd6c7c51d))
+
 ## [1.40.2](https://github.com/golgoth31/sreportal/compare/v1.40.1...v1.40.2) (2026-12-21)
 
 
