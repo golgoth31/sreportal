@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw/http";
+import { delay } from "msw";
+import { http, HttpResponse } from "msw/http";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -112,5 +113,48 @@ describe("LinksPage bookmarks", () => {
       expect(screen.queryByRole("heading", { name: /bookmarks/i })).not.toBeInTheDocument();
     });
     expect(screen.getByRole("link", { name: /api\.example\.com/i })).toBeInTheDocument();
+  });
+
+  it("renders bookmark cards only once loading is done", async () => {
+    server.use(
+      http.post(listFqdnsPath, async () => {
+        await delay(100);
+        return grpcWebResponse(
+          listFqdnsResponseJson([
+            sampleFqdn({
+              name: "grafana.example.com",
+              groups: ["Observability"],
+              bookmark: {
+                scheme: "https",
+                port: 0,
+                path: "/",
+                icon: "grafana",
+                url: "https://grafana.example.com/",
+              },
+            }),
+          ]),
+        );
+      }),
+    );
+
+    renderLinks();
+
+    expect(screen.queryByRole("heading", { name: /bookmarks/i })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /bookmarks/i })).toBeInTheDocument();
+    });
+  });
+
+  it("shows the error and no bookmark cards when loading fails", async () => {
+    server.use(
+      http.post(listFqdnsPath, () => new HttpResponse(null, { status: 500 })),
+    );
+
+    renderLinks();
+
+    await waitFor(() => {
+      expect(screen.getByText("Failed to load FQDNs")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("heading", { name: /bookmarks/i })).not.toBeInTheDocument();
   });
 });

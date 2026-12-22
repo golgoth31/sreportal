@@ -32,17 +32,41 @@ const (
 
 var _ = Describe("bookmark spec mapping", func() {
 	It("returns nil when bookmark is not opted in", func() {
-		Expect(BookmarkSpecFromLabels(map[string]string{
+		spec, warnings := BookmarkSpecFromLabels(map[string]string{
 			BookmarkIconAnnotationKey: "grafana",
-		}, "grafana.example.com", "A")).To(BeNil())
+		}, "grafana.example.com", "A")
+		Expect(spec).To(BeNil())
+		Expect(warnings).To(BeEmpty())
 		Expect(BookmarkSpecFromDomain(nil)).To(BeNil())
-		Expect(BookmarkFromSpec(nil, "grafana.example.com", "A")).To(BeNil())
-		Expect(BookmarkFromSpec(&v1alpha2.BookmarkSpec{Enabled: false}, "grafana.example.com", "A")).To(BeNil())
-		Expect(BookmarkLabelsFromSpec(nil, "grafana.example.com", "A")).To(BeNil())
+		bm, _ := BookmarkFromSpec(nil, "grafana.example.com", "A")
+		Expect(bm).To(BeNil())
+		bm, _ = BookmarkFromSpec(&v1alpha2.BookmarkSpec{Enabled: false}, "grafana.example.com", "A")
+		Expect(bm).To(BeNil())
+		labels, _ := BookmarkLabelsFromSpec(nil, "grafana.example.com", "A")
+		Expect(labels).To(BeNil())
+	})
+
+	It("returns warnings for invalid annotation values", func() {
+		spec, warnings := BookmarkSpecFromLabels(map[string]string{
+			BookmarkAnnotationKey:     annotationValueTrue,
+			BookmarkPortAnnotationKey: "abc",
+		}, "grafana.example.com", "A")
+		Expect(spec).NotTo(BeNil())
+		Expect(spec.Port).To(BeZero())
+		Expect(warnings).To(ConsistOf(ContainSubstring("port")))
+	})
+
+	It("returns warnings for invalid manual spec values", func() {
+		spec := &v1alpha2.BookmarkSpec{Enabled: true, Path: "ui", Icon: "Vault!"}
+		bm, warnings := BookmarkFromSpec(spec, "vault.example.com", "A")
+		Expect(bm).To(Equal(&domaindns.Bookmark{Scheme: tBookmarkHTTPS, Path: "/"}))
+		Expect(warnings).To(HaveLen(2))
+		_, labelWarnings := BookmarkLabelsFromSpec(spec, "vault.example.com", "A")
+		Expect(labelWarnings).To(Equal(warnings))
 	})
 
 	It("maps opted-in labels onto a bookmark spec", func() {
-		spec := BookmarkSpecFromLabels(map[string]string{
+		spec, warnings := BookmarkSpecFromLabels(map[string]string{
 			BookmarkAnnotationKey:       annotationValueTrue,
 			BookmarkSchemeAnnotationKey: "http",
 			BookmarkPortAnnotationKey:   "9090",
@@ -57,6 +81,7 @@ var _ = Describe("bookmark spec mapping", func() {
 			Path:    "/graph",
 			Icon:    "prometheus",
 		}))
+		Expect(warnings).To(BeEmpty())
 	})
 
 	It("rebuilds domain bookmarks and labels from a CRD spec", func() {
@@ -68,14 +93,16 @@ var _ = Describe("bookmark spec mapping", func() {
 			Icon:    tBookmarkVault,
 		}
 
-		bm := BookmarkFromSpec(spec, "vault.example.com", "A")
+		bm, warnings := BookmarkFromSpec(spec, "vault.example.com", "A")
+		Expect(warnings).To(BeEmpty())
 		Expect(bm).To(Equal(&domaindns.Bookmark{
 			Scheme: tBookmarkHTTPS,
 			Port:   8200,
 			Path:   tBookmarkUI,
 			Icon:   tBookmarkVault,
 		}))
-		Expect(BookmarkLabelsFromSpec(spec, "vault.example.com", "A")).To(Equal(map[string]string{
+		labels, _ := BookmarkLabelsFromSpec(spec, "vault.example.com", "A")
+		Expect(labels).To(Equal(map[string]string{
 			BookmarkAnnotationKey:     annotationValueTrue,
 			BookmarkPortAnnotationKey: "8200",
 			BookmarkPathAnnotationKey: tBookmarkUI,
@@ -84,6 +111,7 @@ var _ = Describe("bookmark spec mapping", func() {
 	})
 
 	It("ignores TXT records even when the spec is enabled", func() {
-		Expect(BookmarkFromSpec(&v1alpha2.BookmarkSpec{Enabled: true}, "txt.example.com", "TXT")).To(BeNil())
+		bm, _ := BookmarkFromSpec(&v1alpha2.BookmarkSpec{Enabled: true}, "txt.example.com", "TXT")
+		Expect(bm).To(BeNil())
 	})
 })

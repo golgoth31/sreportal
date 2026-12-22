@@ -20,7 +20,7 @@ function toDomainOriginRef(ref: OriginResourceRef): OriginRef {
 
 function toDomainBookmark(bookmark: ProtoBookmark): Bookmark {
   return {
-    scheme: bookmark.scheme,
+    scheme: bookmark.scheme === "http" ? "http" : "https",
     port: bookmark.port,
     path: bookmark.path,
     icon: bookmark.icon,

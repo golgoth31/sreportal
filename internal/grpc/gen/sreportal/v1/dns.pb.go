@@ -596,7 +596,8 @@ type Bookmark struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scheme is http or https.
 	Scheme string `protobuf:"bytes,1,opt,name=scheme,proto3" json:"scheme,omitempty"`
-	// port is the URL port. Zero means the scheme default (omitted from the URL).
+	// port is the URL port. Zero, or a port equal to the scheme default
+	// (443 for https, 80 for http), is omitted from the URL.
 	Port int32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
 	// path is the URL path, always starting with /.
 	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`

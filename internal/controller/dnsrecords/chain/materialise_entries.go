@@ -14,6 +14,7 @@ import (
 	v1alpha2 "github.com/golgoth31/sreportal/api/v1alpha2"
 	"github.com/golgoth31/sreportal/internal/adapter"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
+	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/reconciler"
 )
 
@@ -56,6 +57,7 @@ func (h *MaterialiseEntriesHandler) Handle(ctx context.Context, rc *reconciler.R
 
 	now := metav1.Now()
 	endpoints := make([]v1alpha2.EndpointStatus, 0, len(record.Spec.Entries))
+	var bookmarkWarnings []string
 
 	for _, e := range record.Spec.Entries {
 		rt := e.RecordType
@@ -85,7 +87,9 @@ func (h *MaterialiseEntriesHandler) Handle(ctx context.Context, rc *reconciler.R
 			}
 			labels[endpoint.ResourceLabelKey] = e.OriginRef
 		}
-		if bmLabels := adapter.BookmarkLabelsFromSpec(e.Bookmark, e.FQDN, rt); len(bmLabels) > 0 {
+		bmLabels, bmWarnings := adapter.BookmarkLabelsFromSpec(e.Bookmark, e.FQDN, rt)
+		bookmarkWarnings = append(bookmarkWarnings, bmWarnings...)
+		if len(bmLabels) > 0 {
 			if labels == nil {
 				labels = map[string]string{}
 			}
@@ -100,6 +104,11 @@ func (h *MaterialiseEntriesHandler) Handle(ctx context.Context, rc *reconciler.R
 			LastSeen:   now,
 			SyncStatus: prevSync[e.FQDN+"|"+rt],
 		})
+	}
+
+	if len(bookmarkWarnings) > 0 {
+		log.FromContext(ctx).Info("ignored invalid bookmark values",
+			"dnsrecord", record.Name, "namespace", record.Namespace, "warnings", bookmarkWarnings)
 	}
 
 	record.Status.Endpoints = endpoints

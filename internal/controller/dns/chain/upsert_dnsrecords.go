@@ -29,6 +29,7 @@ import (
 	sreportalv1alpha2 "github.com/golgoth31/sreportal/api/v1alpha2"
 	"github.com/golgoth31/sreportal/internal/adapter"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
+	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/reconciler"
 	"github.com/golgoth31/sreportal/internal/source/registry"
 )
@@ -85,7 +86,11 @@ func (h *UpsertDNSRecordsHandler) Handle(ctx context.Context, rc *reconciler.Rec
 func (h *UpsertDNSRecordsHandler) upsertOne(ctx context.Context, dns *sreportalv1alpha2.DNS, kind registry.SourceType, eps []*endpoint.Endpoint) error {
 	name := fmt.Sprintf("%s-%s", dns.Name, string(kind))
 	dr := &sreportalv1alpha2.DNSRecord{Name: name, Namespace: dns.Namespace}
-	desiredEntries := endpointsToEntries(eps)
+	desiredEntries, warnings := endpointsToEntries(eps)
+	if len(warnings) > 0 {
+		log.FromContext(ctx).Info("ignored invalid bookmark annotations",
+			"dns", dns.Name, "namespace", dns.Namespace, "sourceType", string(kind), "warnings", warnings)
+	}
 
 	if _, err := controllerutil.CreateOrUpdate(ctx, h.Client, dr, func() error {
 		if dr.Spec.Origin == "" {
@@ -112,11 +117,14 @@ func (h *UpsertDNSRecordsHandler) upsertOne(ctx context.Context, dns *sreportalv
 // the spec is written only when content actually changes, and the
 // GenerationChangedPredicate on the DNSRecord controller filters out
 // no-op spec updates.
-func endpointsToEntries(eps []*endpoint.Endpoint) []sreportalv1alpha2.DNSRecordEntry {
+//
+// The returned warnings describe ignored or invalid bookmark annotations.
+func endpointsToEntries(eps []*endpoint.Endpoint) ([]sreportalv1alpha2.DNSRecordEntry, []string) {
 	type key struct {
 		fqdn, recordType string
 	}
 	byKey := make(map[key]*sreportalv1alpha2.DNSRecordEntry, len(eps))
+	var warnings []string
 	for _, e := range eps {
 		k := key{fqdn: e.DNSName, recordType: e.RecordType}
 		entry, ok := byKey[k]
@@ -142,7 +150,14 @@ func endpointsToEntries(eps []*endpoint.Endpoint) []sreportalv1alpha2.DNSRecordE
 			if r, rok := e.Labels[endpoint.ResourceLabelKey]; rok {
 				entry.OriginRef = r
 			}
-			entry.Bookmark = adapter.BookmarkSpecFromLabels(e.Labels, e.DNSName, e.RecordType)
+			bm, bmWarnings := adapter.BookmarkSpecFromLabels(e.Labels, e.DNSName, e.RecordType)
+			entry.Bookmark = bm
+			for _, w := range bmWarnings {
+				if entry.OriginRef != "" {
+					w += " (resource " + entry.OriginRef + ")"
+				}
+				warnings = append(warnings, w)
+			}
 			byKey[k] = entry
 		}
 		entry.Targets = append(entry.Targets, e.Targets...)
@@ -169,7 +184,7 @@ func endpointsToEntries(eps []*endpoint.Endpoint) []sreportalv1alpha2.DNSRecordE
 		}
 		return out[i].RecordType < out[j].RecordType
 	})
-	return out
+	return out, warnings
 }
 
 func ownedBy(obj client.Object, owner *sreportalv1alpha2.DNS) bool {

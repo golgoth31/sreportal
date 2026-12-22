@@ -146,7 +146,8 @@ message Bookmark {
   // scheme is http or https.
   string scheme = 1;
 
-  // port is the URL port. Zero means the scheme default (omitted from the URL).
+  // port is the URL port. Zero, or a port equal to the scheme default
+  // (443 for https, 80 for http), is omitted from the URL.
   int32 port = 2;
 
   // path is the URL path, always starting with /.

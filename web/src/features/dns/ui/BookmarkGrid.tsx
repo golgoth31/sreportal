@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   bookmarkIconUrl,
   bookmarkTitle,
+  fqdnHref,
   hasSyncStatus,
   isSynced,
   type Bookmark,
@@ -53,7 +54,7 @@ function BookmarkTile({ fqdn, bookmark }: { fqdn: Fqdn; bookmark: Bookmark }) {
 
   return (
     <a
-      href={bookmark.url}
+      href={fqdnHref(fqdn)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${title} ${fqdn.name}`}

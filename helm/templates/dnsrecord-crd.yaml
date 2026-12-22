@@ -287,18 +287,26 @@ spec:
                         may be set directly on manual entries.
                       properties:
                         enabled:
-                          description: enabled marks the entry as a bookmark. Only true
-                            shows a card.
+                          description: |-
+                            enabled marks the entry as a bookmark. Only true shows a card; false
+                            keeps the declaration but hides the card.
                           type: boolean
                         icon:
-                          description: icon is the selfh.st icon slug (lowercase).
+                          description: |-
+                            icon is the selfh.st icon slug (lowercase), e.g. grafana.
+                            Empty shows a generic icon.
+                          maxLength: 128
+                          pattern: ^[a-z0-9._-]+$
                           type: string
                         path:
-                          description: path is the URL path. Empty defaults to /.
+                          description: path is the URL path. Empty defaults to /. Must
+                            start with /.
+                          pattern: ^/
                           type: string
                         port:
-                          description: port is the URL port. Zero omits the port (scheme
-                            default).
+                          description: |-
+                            port is the URL port. Zero, or a port equal to the scheme default
+                            (443 for https, 80 for http), is omitted from the URL.
                           format: int32
                           maximum: 65535
                           minimum: 1

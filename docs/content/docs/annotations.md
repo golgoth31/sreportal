@@ -103,15 +103,15 @@ Only the value `"true"` activates the ignore behavior. Any other value (includin
 
 ## `sreportal.io/bookmark`
 
-Declares a discovered FQDN as a DNS Links bookmark. When set to `"true"`, the FQDN appears as a card at the top of the DNS Links page. Any other value is ignored. Optional companion annotations refine the card URL and icon.
+Declares a discovered FQDN as a DNS Links bookmark. When set to `"true"`, the FQDN appears as a card above the FQDN groups on the DNS Links page. The match is exact and case-sensitive: any other value (for example `"True"` or `"yes"`) is ignored and the operator logs a warning. Optional companion annotations refine the card URL and icon.
 
 | Annotation | Required | Default | Description |
 |---|---|---|---|
 | `sreportal.io/bookmark` | Yes (opt-in) | — | `"true"` shows a bookmark card. |
-| `sreportal.io/bookmark-scheme` | No | `https` | `http` or `https`. |
-| `sreportal.io/bookmark-port` | No | scheme default | TCP port `1`–`65535`. Default ports (`80`/`443`) are omitted from the URL. |
-| `sreportal.io/bookmark-path` | No | `/` | Path starting with `/`. |
-| `sreportal.io/bookmark-icon` | No | generic globe | [selfh.st](https://selfh.st/icons/) icon slug, lowercase (for example `grafana`). |
+| `sreportal.io/bookmark-scheme` | No | `https` | `http` or `https` (case-insensitive). |
+| `sreportal.io/bookmark-port` | No | scheme default | TCP port `1`–`65535`. A port equal to the scheme default (`443` for `https`, `80` for `http`) is omitted from the URL. |
+| `sreportal.io/bookmark-path` | No | `/` | Path starting with `/`, without control characters. |
+| `sreportal.io/bookmark-icon` | No | generic globe | [selfh.st](https://selfh.st/icons/) icon slug (for example `grafana`), matching `^[a-z0-9._-]+$` after lowercasing, at most 128 characters. |
 
 The card URL is `{scheme}://{fqdn}[:port]{path}`. Invalid optional values fall back to the defaults.
 
@@ -158,6 +158,8 @@ spec:
         path: /ui
         icon: vault
 ```
+
+Invalid optional values fall back to their default, and the operator logs a warning naming the FQDN and its source resource. On manual entries, the CRD rejects an invalid `scheme`, `port`, `path` or `icon` at admission. Bookmarks received from remote portals are validated the same way.
 
 TXT records are not bookmarkable. Bookmark cards follow the DNS Links search and group filters. The FQDN remains listed in the table, and the table link uses the same bookmark URL.
 

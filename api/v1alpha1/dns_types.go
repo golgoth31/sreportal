@@ -173,17 +173,30 @@ type FQDNStatus struct {
 }
 
 // BookmarkStatus is the remote-sync projection of an FQDN bookmark.
+// Values come from a remote portal and are re-validated locally; the URL is
+// always rebuilt locally from these fields and the FQDN.
 type BookmarkStatus struct {
+	// scheme is the URL scheme (http or https).
+	// +kubebuilder:validation:Enum=http;https
 	// +optional
 	Scheme string `json:"scheme,omitempty"`
+
+	// port is the URL port. Zero means the scheme default.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=65535
 	// +optional
 	Port int32 `json:"port,omitempty"`
+
+	// path is the URL path, starting with /.
+	// +kubebuilder:validation:Pattern=`^/`
 	// +optional
 	Path string `json:"path,omitempty"`
+
+	// icon is the selfh.st icon slug.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	Icon string `json:"icon,omitempty"`
-	// +optional
-	URL string `json:"url,omitempty"`
 }
 
 // +kubebuilder:object:root=true

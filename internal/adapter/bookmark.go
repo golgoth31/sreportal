@@ -6,10 +6,11 @@ import (
 )
 
 // BookmarkSpecFromLabels parses endpoint labels into a DNSRecord bookmark spec.
-// Returns nil when the endpoint is not opted in.
-func BookmarkSpecFromLabels(labels map[string]string, fqdn, recordType string) *v1alpha2.BookmarkSpec {
-	bm, _ := domaindns.ParseBookmark(labels, fqdn, recordType)
-	return BookmarkSpecFromDomain(bm)
+// The spec is nil when the endpoint is not opted in or is a TXT record.
+// Warnings describe ignored or invalid annotation values; callers log them.
+func BookmarkSpecFromLabels(labels map[string]string, fqdn, recordType string) (*v1alpha2.BookmarkSpec, []string) {
+	bm, warnings := domaindns.ParseBookmark(labels, fqdn, recordType)
+	return BookmarkSpecFromDomain(bm), warnings
 }
 
 // BookmarkSpecFromDomain converts a domain bookmark into the CRD spec.
@@ -27,16 +28,18 @@ func BookmarkSpecFromDomain(bm *domaindns.Bookmark) *v1alpha2.BookmarkSpec {
 }
 
 // BookmarkFromSpec converts a CRD bookmark spec into a domain bookmark.
-// Invalid optional values fall back to defaults.
-func BookmarkFromSpec(spec *v1alpha2.BookmarkSpec, fqdn, recordType string) *domaindns.Bookmark {
+// Invalid optional values fall back to defaults and produce warnings;
+// callers log them.
+func BookmarkFromSpec(spec *v1alpha2.BookmarkSpec, fqdn, recordType string) (*domaindns.Bookmark, []string) {
 	if spec == nil || !spec.Enabled || recordType == "TXT" {
-		return nil
+		return nil, nil
 	}
-	bm, _ := domaindns.NewBookmark(spec.Scheme, int(spec.Port), spec.Path, spec.Icon, fqdn)
-	return bm
+	return domaindns.NewBookmark(spec.Scheme, int(spec.Port), spec.Path, spec.Icon, fqdn)
 }
 
 // BookmarkLabelsFromSpec encodes a CRD bookmark spec as endpoint labels.
-func BookmarkLabelsFromSpec(spec *v1alpha2.BookmarkSpec, fqdn, recordType string) map[string]string {
-	return domaindns.BookmarkLabels(BookmarkFromSpec(spec, fqdn, recordType))
+// Warnings are those of BookmarkFromSpec.
+func BookmarkLabelsFromSpec(spec *v1alpha2.BookmarkSpec, fqdn, recordType string) (map[string]string, []string) {
+	bm, warnings := BookmarkFromSpec(spec, fqdn, recordType)
+	return domaindns.BookmarkLabels(bm), warnings
 }

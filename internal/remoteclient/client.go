@@ -854,7 +854,6 @@ func convertToGroups(fqdns []*sreportalv1.FQDN) []sreportalv1alpha1.FQDNGroupSta
 				Port:   fqdn.Bookmark.Port,
 				Path:   fqdn.Bookmark.Path,
 				Icon:   fqdn.Bookmark.Icon,
-				URL:    fqdn.Bookmark.Url,
 			}
 		}
 

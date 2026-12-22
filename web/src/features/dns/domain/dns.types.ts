@@ -6,8 +6,10 @@ export interface OriginRef {
 
 export type SyncStatus = "sync" | "notavailable" | "notsync" | "";
 
+export type BookmarkScheme = "http" | "https";
+
 export interface Bookmark {
-  readonly scheme: string;
+  readonly scheme: BookmarkScheme;
   readonly port: number;
   readonly path: string;
   readonly icon: string;
@@ -119,9 +121,24 @@ export function selectBookmarks(fqdns: readonly Fqdn[]): Fqdn[] {
   return bookmarks;
 }
 
-/** Bookmark URL when declared, otherwise the default HTTPS FQDN link. */
+/** True when url parses as an absolute http: or https: URL. */
+export function isHttpUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Bookmark URL when declared and http(s), otherwise the default HTTPS FQDN
+ * link. The server already sanitizes bookmarks; this guard is defence in
+ * depth so a non-http(s) URL (e.g. javascript:) never reaches an href.
+ */
 export function fqdnHref(fqdn: Fqdn): string {
-  return fqdn.bookmark?.url || `https://${fqdn.name}`;
+  const url = fqdn.bookmark?.url;
+  return url && isHttpUrl(url) ? url : `https://${fqdn.name}`;
 }
 
 /** Card title: description when set, otherwise the first DNS label. */

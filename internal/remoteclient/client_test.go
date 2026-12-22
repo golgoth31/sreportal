@@ -485,7 +485,8 @@ func TestConvertToGroups(t *testing.T) {
 		require.NotNil(t, groups[0].FQDNs[0].Bookmark)
 		assert.Equal(t, "grafana", groups[0].FQDNs[0].Bookmark.Icon)
 		assert.Equal(t, int32(8443), groups[0].FQDNs[0].Bookmark.Port)
-		assert.Equal(t, "https://grafana.example.com:8443/login", groups[0].FQDNs[0].Bookmark.URL)
+		assert.Equal(t, "https", groups[0].FQDNs[0].Bookmark.Scheme)
+		assert.Equal(t, "/login", groups[0].FQDNs[0].Bookmark.Path)
 	})
 
 	t.Run("preserves SyncStatus from proto", func(t *testing.T) {

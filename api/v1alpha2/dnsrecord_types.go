@@ -96,7 +96,8 @@ type DNSRecordEntry struct {
 
 // BookmarkSpec is the per-entry bookmark declaration for DNS Links cards.
 type BookmarkSpec struct {
-	// enabled marks the entry as a bookmark. Only true shows a card.
+	// enabled marks the entry as a bookmark. Only true shows a card; false
+	// keeps the declaration but hides the card.
 	// +optional
 	Enabled bool `json:"enabled,omitempty"`
 
@@ -105,17 +106,22 @@ type BookmarkSpec struct {
 	// +optional
 	Scheme string `json:"scheme,omitempty"`
 
-	// port is the URL port. Zero omits the port (scheme default).
+	// port is the URL port. Zero, or a port equal to the scheme default
+	// (443 for https, 80 for http), is omitted from the URL.
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535
 	// +optional
 	Port int32 `json:"port,omitempty"`
 
-	// path is the URL path. Empty defaults to /.
+	// path is the URL path. Empty defaults to /. Must start with /.
+	// +kubebuilder:validation:Pattern=`^/`
 	// +optional
 	Path string `json:"path,omitempty"`
 
-	// icon is the selfh.st icon slug (lowercase).
+	// icon is the selfh.st icon slug (lowercase), e.g. grafana.
+	// Empty shows a generic icon.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	Icon string `json:"icon,omitempty"`
 }

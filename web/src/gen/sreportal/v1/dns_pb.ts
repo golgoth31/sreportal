@@ -340,7 +340,8 @@ export type Bookmark = Message<"sreportal.v1.Bookmark"> & {
   scheme: string;
 
   /**
-   * port is the URL port. Zero means the scheme default (omitted from the URL).
+   * port is the URL port. Zero, or a port equal to the scheme default
+   * (443 for https, 80 for http), is omitted from the URL.
    *
    * @generated from field: int32 port = 2;
    */

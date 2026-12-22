@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -25,11 +26,16 @@ const (
 	schemeHTTP          = "http"
 	defaultHTTPSPort    = 443
 	defaultHTTPPort     = 80
+	maxBookmarkIconLen  = 128
 )
 
 var bookmarkIconRe = regexp.MustCompile(`^[a-z0-9._-]+$`)
 
 // Bookmark is a sanitized HTTP(S) shortcut for an FQDN.
+// Build it only through NewBookmark or ParseBookmark, which enforce the
+// invariants: Scheme is http or https, Port is 0 or 1-65535, Path starts
+// with / and has no control characters, and Icon is empty or matches
+// ^[a-z0-9._-]+$ (at most 128 characters).
 type Bookmark struct {
 	Scheme string
 	Port   int
@@ -39,10 +45,19 @@ type Bookmark struct {
 
 // ParseBookmark reads bookmark annotations from endpoint labels.
 // It returns nil when the FQDN is not opted in, or when the record type is TXT.
-// Invalid optional values fall back to defaults and produce warnings.
+// The opt-in value must be exactly "true"; any other value is ignored with a
+// warning. Invalid optional values fall back to defaults and produce warnings.
+// Callers are responsible for logging the warnings.
 func ParseBookmark(labels map[string]string, fqdn, recordType string) (*Bookmark, []string) {
-	if recordType == "TXT" || labels[BookmarkAnnotationKey] != bookmarkValueTrue {
+	optIn, present := labels[BookmarkAnnotationKey]
+	if !present {
 		return nil, nil
+	}
+	if optIn != bookmarkValueTrue {
+		return nil, []string{fmt.Sprintf("bookmark annotation value %q on %s ignored, expected \"true\"", optIn, fqdn)}
+	}
+	if recordType == "TXT" {
+		return nil, []string{fmt.Sprintf("bookmark annotation on TXT record %s ignored", fqdn)}
 	}
 
 	var warnings []string
@@ -95,7 +110,7 @@ func NewBookmark(scheme string, port int, path, icon, fqdn string) (*Bookmark, [
 	}
 
 	if raw := strings.TrimSpace(path); raw != "" {
-		if strings.HasPrefix(raw, "/") {
+		if strings.HasPrefix(raw, "/") && !strings.ContainsFunc(raw, unicode.IsControl) {
 			bm.Path = raw
 		} else {
 			warn("path", raw)
@@ -103,7 +118,7 @@ func NewBookmark(scheme string, port int, path, icon, fqdn string) (*Bookmark, [
 	}
 
 	if raw := strings.TrimSpace(icon); raw != "" {
-		if i := strings.ToLower(raw); bookmarkIconRe.MatchString(i) {
+		if i := strings.ToLower(raw); len(i) <= maxBookmarkIconLen && bookmarkIconRe.MatchString(i) {
 			bm.Icon = i
 		} else {
 			warn("icon", raw)
@@ -134,7 +149,8 @@ func BookmarkLabels(bm *Bookmark) map[string]string {
 	return labels
 }
 
-// URL builds the bookmark href for fqdn, omitting default ports.
+// URL builds the bookmark href for fqdn. A port equal to the scheme default
+// (443 for https, 80 for http) is omitted.
 func (b Bookmark) URL(fqdn string) string {
 	scheme := b.Scheme
 	if scheme == "" {

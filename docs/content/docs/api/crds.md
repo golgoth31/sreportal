@@ -498,18 +498,17 @@ _Appears in:_
 
 #### sreportal.io/v1alpha1.BookmarkStatus
 
-BookmarkStatus is the remote-sync projection of an FQDN bookmark.
+BookmarkStatus is the remote-sync projection of an FQDN bookmark. Values come from a remote portal and are re-validated locally; the URL is always rebuilt locally from these fields and the FQDN.
 
 _Appears in:_
 - [sreportal.io/v1alpha1.FQDNStatus](#sreportaliov1alpha1fqdnstatus)
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `scheme` _string_ |   |   |   |
-| `port` _integer_ |   |   |   |
-| `path` _string_ |   |   |   |
-| `icon` _string_ |   |   |   |
-| `url` _string_ |   |   |   |
+| `scheme` _string_ | scheme is the URL scheme (http or https). |   | Enum: [http https] |
+| `port` _integer_ | port is the URL port. Zero means the scheme default. |   |   |
+| `path` _string_ | path is the URL path, starting with /. |   | Pattern: `^/` |
+| `icon` _string_ | icon is the selfh.st icon slug. |   | Pattern: `^[a-z0-9._-]+$` |
 
 
 
@@ -1508,17 +1507,18 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `enabled` _boolean_ | enabled marks the entry as a bookmark. Only true shows a card. |   |   |
+| `enabled` _boolean_ | enabled marks the entry as a bookmark. Only true shows a card; false keeps the declaration but hides the card. |   |   |
 | `scheme` _string_ | scheme is the URL scheme. Empty defaults to https. |   | Enum: [http https] |
-| `port` _integer_ | port is the URL port. Zero omits the port (scheme default). |   |   |
-| `path` _string_ | path is the URL path. Empty defaults to /. |   |   |
-| `icon` _string_ | icon is the selfh.st icon slug (lowercase). |   |   |
+| `port` _integer_ | port is the URL port. Zero, or a port equal to the scheme default (443 for https, 80 for http), is omitted from the URL. |   |   |
+| `path` _string_ | path is the URL path. Empty defaults to /. Must start with /. |   | Pattern: `^/` |
+| `icon` _string_ | icon is the selfh.st icon slug (lowercase), e.g. grafana. Empty shows a generic icon. |   | Pattern: `^[a-z0-9._-]+$` |
 
 
 
 #### sreportal.io/v1alpha2.DNSRecordStatus
 
 DNSRecordStatus defines the observed state of DNSRecord (v1alpha2).
+icon is the selfh.st icon slug (lowercase), e.g. grafana. Empty shows a generic icon.
 
 _Appears in:_
 - [sreportal.io/v1alpha2.DNSRecord](#sreportaliov1alpha2dnsrecord)

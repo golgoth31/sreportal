@@ -1051,7 +1051,7 @@
         "port": {
           "type": "integer",
           "format": "int32",
-          "description": "port is the URL port. Zero means the scheme default (omitted from the URL)."
+          "description": "port is the URL port. Zero, or a port equal to the scheme default\n(443 for https, 80 for http), is omitted from the URL."
         },
         "path": {
           "type": "string",

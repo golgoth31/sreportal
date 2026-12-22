@@ -25,7 +25,6 @@ import (
 	v1alpha2 "github.com/golgoth31/sreportal/api/v1alpha2"
 	"github.com/golgoth31/sreportal/internal/adapter"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
-	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/reconciler"
 )
 
@@ -128,15 +127,14 @@ func DNSRecordToFQDNViews(
 	return views
 }
 
+// bookmarksByEndpoint decodes the bookmark labels that MaterialiseEntriesHandler
+// wrote from already-sanitized specs. Warnings were logged upstream (DNS
+// upsert for auto entries, materialise for manual ones), so they are not
+// logged again here on every projection.
 func bookmarksByEndpoint(endpoints []v1alpha2.EndpointStatus) map[string]*domaindns.Bookmark {
 	out := make(map[string]*domaindns.Bookmark, len(endpoints))
-	logger := log.Default().WithName("dnsrecord")
 	for _, ep := range endpoints {
-		bm, warnings := domaindns.ParseBookmark(ep.Labels, ep.DNSName, ep.RecordType)
-		for _, warning := range warnings {
-			logger.Info(warning)
-		}
-		if bm != nil {
+		if bm, _ := domaindns.ParseBookmark(ep.Labels, ep.DNSName, ep.RecordType); bm != nil {
 			out[ep.DNSName+"/"+ep.RecordType] = bm
 		}
 	}

@@ -8,6 +8,7 @@ import {
   fqdnHref,
   groupFqdnsByGroup,
   hasSyncStatus,
+  isHttpUrl,
   isSynced,
   selectBookmarks,
   type Fqdn,
@@ -121,6 +122,41 @@ describe("bookmarks", () => {
       "grafana.example.com",
       "web.example.com",
     ]);
+  });
+
+  it("keeps one card per FQDN name when A and AAAA both opt in", () => {
+    const bm = {
+      scheme: "https" as const,
+      port: 0,
+      path: "/",
+      icon: "",
+      url: "https://web.example.com/",
+    };
+    const items = [
+      fqdn({ name: "web.example.com", recordType: "A", bookmark: bm }),
+      fqdn({ name: "web.example.com", recordType: "AAAA", bookmark: bm }),
+    ];
+    expect(selectBookmarks(items)).toHaveLength(1);
+  });
+
+  it("falls back to https for non-http(s) bookmark URLs", () => {
+    for (const url of ["javascript:alert(1)", "data:text/html,x", "not a url"]) {
+      expect(
+        fqdnHref(
+          fqdn({
+            name: "evil.example.com",
+            bookmark: { scheme: "https", port: 0, path: "/", icon: "", url },
+          }),
+        ),
+      ).toBe("https://evil.example.com");
+    }
+  });
+
+  it("accepts only http and https URLs", () => {
+    expect(isHttpUrl("https://a.example.com/")).toBe(true);
+    expect(isHttpUrl("http://a.example.com:8080/x")).toBe(true);
+    expect(isHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isHttpUrl("")).toBe(false);
   });
 
   it("uses the bookmark URL when present", () => {
