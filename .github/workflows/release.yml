@@ -91,10 +91,39 @@ jobs:
           cp CHANGELOG.md helm/CHANGELOG.md
         shell: bash
 
-      - name: Run chart-releaser
-        uses: bitdeps/helm-oci-charts-releaser@caedceea2a5ab997c7e5469a999811dbb3d5b070 # main
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          oci_registry: ghcr.io/golgoth31/sreportal/charts
-          oci_username: username
-          oci_password: ${{ secrets.GITHUB_TOKEN }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          version: v4.3.3
+          checksum-policy: required
+
+      - name: Docker Login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        env:
+          HELM_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${HELM_REGISTRY_PASSWORD}" | helm registry login ghcr.io \
+            -u "${{ github.repository_owner }}" --password-stdin
+        shell: bash
+
+      - name: Package chart
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/chart"
+          helm package helm -d "${RUNNER_TEMP}/chart"
+        shell: bash
+
+      - name: Push chart
+        run: |
+          set -euo pipefail
+          version=$(awk '/^version:/ { print $2 }' helm/Chart.yaml)
+          .github/scripts/helm-push-retry.sh \
+            "${RUNNER_TEMP}/chart/sreportal-${version}.tgz" \
+            oci://ghcr.io/golgoth31/sreportal/charts
+        shell: bash
