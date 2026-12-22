@@ -2,6 +2,7 @@ import { create, toBinary, type DescMessage, type MessageShape } from "@bufbuild
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
+  BookmarkSchema,
   FQDNSchema,
   ListFQDNsResponseSchema,
   type FQDN,
@@ -113,8 +114,18 @@ export function listCustomEmojisResponseJson(
 // ---------------------------------------------------------------------------
 
 export function sampleFqdn(
-  overrides: Partial<FQDN> & Pick<FQDN, "name">,
+  overrides: Partial<Omit<FQDN, "bookmark">> &
+    Pick<FQDN, "name"> & {
+      bookmark?: {
+        scheme?: string;
+        port?: number;
+        path?: string;
+        icon?: string;
+        url?: string;
+      };
+    },
 ): FQDN {
+  const { bookmark, ...rest } = overrides;
   return create(FQDNSchema, {
     source: "external-dns",
     groups: [],
@@ -125,7 +136,8 @@ export function sampleFqdn(
     dnsResourceNamespace: "default",
     syncStatus: "",
     portals: [],
-    ...overrides,
+    ...rest,
+    bookmark: bookmark ? create(BookmarkSchema, bookmark) : undefined,
   } as Parameters<typeof create<typeof FQDNSchema>>[1]);
 }
 

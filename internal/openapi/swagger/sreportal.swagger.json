@@ -1041,6 +1041,33 @@
       },
       "title": "AlertmanagerResource represents an Alertmanager CR with its metadata and alerts"
     },
+    "v1Bookmark": {
+      "type": "object",
+      "properties": {
+        "scheme": {
+          "type": "string",
+          "description": "scheme is http or https."
+        },
+        "port": {
+          "type": "integer",
+          "format": "int32",
+          "description": "port is the URL port. Zero, or a port equal to the scheme default\n(443 for https, 80 for http), is omitted from the URL."
+        },
+        "path": {
+          "type": "string",
+          "description": "path is the URL path, always starting with /."
+        },
+        "icon": {
+          "type": "string",
+          "description": "icon is the selfh.st icon slug. Empty means a generic icon."
+        },
+        "url": {
+          "type": "string",
+          "description": "url is the fully built bookmark href."
+        }
+      },
+      "description": "Bookmark is an HTTP(S) shortcut for an FQDN, shown as a card on DNS Links."
+    },
     "v1ChangeType": {
       "type": "string",
       "enum": [
@@ -1348,6 +1375,10 @@
             "type": "string"
           },
           "description": "portals lists every portal this FQDN belongs to (post inter-DNS dedup).\nSorted and deduplicated."
+        },
+        "bookmark": {
+          "$ref": "#/definitions/v1Bookmark",
+          "description": "bookmark is set when the FQDN is declared as a DNS Links bookmark."
         }
       },
       "title": "FQDN represents a fully qualified domain name with metadata"

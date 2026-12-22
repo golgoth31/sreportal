@@ -462,6 +462,33 @@ func TestConvertToGroups(t *testing.T) {
 		assert.Empty(t, groups)
 	})
 
+	t.Run("preserves bookmark from proto", func(t *testing.T) {
+		fqdns := []*sreportalv1.FQDN{
+			{
+				Name:       "grafana.example.com",
+				RecordType: "A",
+				Targets:    []string{tIP19216811},
+				Groups:     []string{tEnvProd},
+				Bookmark: &sreportalv1.Bookmark{
+					Scheme: "https",
+					Port:   8443,
+					Path:   "/login",
+					Icon:   "grafana",
+					Url:    "https://grafana.example.com:8443/login",
+				},
+			},
+		}
+
+		groups := convertToGroups(fqdns)
+		require.Len(t, groups, 1)
+		require.Len(t, groups[0].FQDNs, 1)
+		require.NotNil(t, groups[0].FQDNs[0].Bookmark)
+		assert.Equal(t, "grafana", groups[0].FQDNs[0].Bookmark.Icon)
+		assert.Equal(t, int32(8443), groups[0].FQDNs[0].Bookmark.Port)
+		assert.Equal(t, "https", groups[0].FQDNs[0].Bookmark.Scheme)
+		assert.Equal(t, "/login", groups[0].FQDNs[0].Bookmark.Path)
+	})
+
 	t.Run("preserves SyncStatus from proto", func(t *testing.T) {
 		now := time.Now()
 		fqdns := []*sreportalv1.FQDN{

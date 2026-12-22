@@ -151,7 +151,11 @@ func (h *SyncRemoteDNSHandler) reconcileRemoteDNS(ctx context.Context, portal *s
 	// materialises grouped FQDNs in its status.
 	if data.FQDNWriter != nil {
 		resourceKey := dns.Namespace + "/" + dns.Name
-		views := fqdnViewsFromRemoteGroups(result.Groups, dns.Spec.PortalRef, dns.Namespace)
+		views, bookmarkWarnings := fqdnViewsFromRemoteGroups(result.Groups, dns.Spec.PortalRef, dns.Namespace)
+		if len(bookmarkWarnings) > 0 {
+			logger.Info("ignored invalid remote bookmark values",
+				"dns", dnsName, "portal", portal.Name, "warnings", bookmarkWarnings)
+		}
 		if err := data.FQDNWriter.Replace(ctx, resourceKey, dns.Spec.PortalRef, views); err != nil {
 			logger.Error(err, "failed to update FQDN read store for remote DNS")
 		}
@@ -170,7 +174,12 @@ func (h *SyncRemoteDNSHandler) reconcileRemoteDNS(ctx context.Context, portal *s
 // grouped FQDNs returned by a remote portal. Duplicate FQDN/recordType pairs
 // (which can occur when a single FQDN appears in multiple groups) collapse
 // into one view whose Groups slice carries every group it belongs to.
-func fqdnViewsFromRemoteGroups(groups []sreportalv1alpha1.FQDNGroupStatus, portalRef, namespace string) []domaindns.FQDNView {
+//
+// Remote bookmarks are untrusted: they are rebuilt through
+// domaindns.NewBookmark so a misbehaving remote cannot inject a non-http(s)
+// scheme, a bad path or icon. The returned warnings list the values dropped.
+func fqdnViewsFromRemoteGroups(groups []sreportalv1alpha1.FQDNGroupStatus, portalRef, namespace string) ([]domaindns.FQDNView, []string) {
+	var warnings []string
 	seen := make(map[string]*domaindns.FQDNView)
 
 	for _, group := range groups {
@@ -200,6 +209,12 @@ func fqdnViewsFromRemoteGroups(groups []sreportalv1alpha1.FQDNGroupStatus, porta
 				)
 				view.OriginRef = &ref
 			}
+			if fqdn.Bookmark != nil && fqdn.RecordType != "TXT" {
+				bm, bmWarnings := domaindns.NewBookmark(fqdn.Bookmark.Scheme, int(fqdn.Bookmark.Port),
+					fqdn.Bookmark.Path, fqdn.Bookmark.Icon, fqdn.FQDN)
+				view.Bookmark = bm
+				warnings = append(warnings, bmWarnings...)
+			}
 			seen[key] = &view
 		}
 	}
@@ -208,7 +223,7 @@ func fqdnViewsFromRemoteGroups(groups []sreportalv1alpha1.FQDNGroupStatus, porta
 	for _, v := range seen {
 		views = append(views, *v)
 	}
-	return views
+	return views, warnings
 }
 
 // RemoteDNSName returns the name of the DNS CR for a remote portal.

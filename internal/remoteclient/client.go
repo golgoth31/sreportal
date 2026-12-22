@@ -848,6 +848,14 @@ func convertToGroups(fqdns []*sreportalv1.FQDN) []sreportalv1alpha1.FQDNGroupSta
 			LastSeen:    metav1.Time{Time: lastSeen},
 			SyncStatus:  fqdn.SyncStatus,
 		}
+		if fqdn.Bookmark != nil {
+			fqdnStatus.Bookmark = &sreportalv1alpha1.BookmarkStatus{
+				Scheme: fqdn.Bookmark.Scheme,
+				Port:   fqdn.Bookmark.Port,
+				Path:   fqdn.Bookmark.Path,
+				Icon:   fqdn.Bookmark.Icon,
+			}
+		}
 
 		for _, groupName := range groupNames {
 			group, exists := groupMap[groupName]

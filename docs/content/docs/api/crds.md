@@ -492,6 +492,23 @@ _Appears in:_
 | `syncStatus` _string_ | syncStatus indicates whether the FQDN is correctly resolved in DNS. sync: the FQDN resolves to the expected type and targets. notavailable: the FQDN does not exist in DNS. notsync: the FQDN exists but resolves to different targets or type. |   | Enum: [sync notavailable notsync ] |
 | `lastSeen` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta)_ | lastSeen is the timestamp when this FQDN was last observed |   |   |
 | `originRef` _[sreportal.io/v1alpha1.OriginResourceRef](#sreportaliov1alpha1originresourceref)_ | originRef identifies the Kubernetes resource (Service, Ingress, DNSEndpoint) that produced this FQDN via external-dns. Not set for manual entries. |   |   |
+| `bookmark` _[sreportal.io/v1alpha1.BookmarkStatus](#sreportaliov1alpha1bookmarkstatus)_ | bookmark is set when the FQDN is declared as a DNS Links bookmark. |   |   |
+
+
+
+#### sreportal.io/v1alpha1.BookmarkStatus
+
+BookmarkStatus is the remote-sync projection of an FQDN bookmark. Values come from a remote portal and are re-validated locally; the URL is always rebuilt locally from these fields and the FQDN.
+
+_Appears in:_
+- [sreportal.io/v1alpha1.FQDNStatus](#sreportaliov1alpha1fqdnstatus)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `scheme` _string_ | scheme is the URL scheme (http or https). |   | Enum: [http https] |
+| `port` _integer_ | port is the URL port. Zero means the scheme default. |   |   |
+| `path` _string_ | path is the URL path, starting with /. |   | Pattern: `^/` |
+| `icon` _string_ | icon is the selfh.st icon slug. |   | Pattern: `^[a-z0-9._-]+$` |
 
 
 
@@ -1477,12 +1494,31 @@ _Appears in:_
 | `recordType` _string_ | Enum MUST stay in sync with domaindns.ValidRecordTypes (internal/domain/dns/fqdn.go): the DNS controller pre-filters auto entries with that set so an unsupported record type doesn't get the whole DNSRecord rejected at admission. A drift-guard test enforces this. |   | Enum: [A AAAA CNAME TXT] |
 | `targets` _string array_ |   |   |   |
 | `originRef` _string_ | originRef identifies the source Kubernetes resource that produced this entry, in "kind/namespace/name" form (the external-dns "resource" label). Set by the DNS controller for origin=auto entries; empty for manual. |   |   |
+| `bookmark` _[sreportal.io/v1alpha2.BookmarkSpec](#sreportaliov1alpha2bookmarkspec)_ | bookmark declares this FQDN as a DNS Links bookmark card. Set by the DNS controller for origin=auto entries from source annotations; may be set directly on manual entries. |   |   |
+
+
+
+#### sreportal.io/v1alpha2.BookmarkSpec
+
+BookmarkSpec is the per-entry bookmark declaration for DNS Links cards.
+
+_Appears in:_
+- [sreportal.io/v1alpha2.DNSRecordEntry](#sreportaliov1alpha2dnsrecordentry)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | enabled marks the entry as a bookmark. Only true shows a card; false keeps the declaration but hides the card. |   |   |
+| `scheme` _string_ | scheme is the URL scheme. Empty defaults to https. |   | Enum: [http https] |
+| `port` _integer_ | port is the URL port. Zero, or a port equal to the scheme default (443 for https, 80 for http), is omitted from the URL. |   |   |
+| `path` _string_ | path is the URL path. Empty defaults to /. Must start with /. |   | Pattern: `^/` |
+| `icon` _string_ | icon is the selfh.st icon slug (lowercase), e.g. grafana. Empty shows a generic icon. |   | Pattern: `^[a-z0-9._-]+$` |
 
 
 
 #### sreportal.io/v1alpha2.DNSRecordStatus
 
 DNSRecordStatus defines the observed state of DNSRecord (v1alpha2).
+icon is the selfh.st icon slug (lowercase), e.g. grafana. Empty shows a generic icon.
 
 _Appears in:_
 - [sreportal.io/v1alpha2.DNSRecord](#sreportaliov1alpha2dnsrecord)

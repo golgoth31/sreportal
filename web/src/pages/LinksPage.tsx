@@ -12,6 +12,7 @@ import {
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { FilterBar, type ActiveFilter } from "@/components/FilterBar";
 import { useDns } from "@/features/dns/hooks/useDns";
+import { BookmarkGrid } from "@/features/dns/ui/BookmarkGrid";
 import { FqdnGroupList } from "@/features/dns/ui/FqdnGroupList";
 import { usePortals } from "@/features/portal/hooks/usePortals";
 
@@ -21,6 +22,7 @@ export function LinksPage() {
   const { portalName = "main" } = useParams<{ portalName: string }>();
   const {
     groupedByGroup,
+    bookmarks,
     groups,
     totalCount,
     filteredCount,
@@ -120,6 +122,8 @@ export function LinksPage() {
 
       {/* Error state */}
       {error && <ErrorAlert title="Failed to load FQDNs" error={error} />}
+
+      {!error && !isLoading && <BookmarkGrid fqdns={bookmarks} />}
 
       {/* FQDN groups */}
       {!error && (

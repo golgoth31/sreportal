@@ -310,7 +310,7 @@ flowchart TD
     WebUI["Web UI\n(React SPA)"]
 
     K8s -->|"external-dns.alpha.kubernetes.io/hostname annotation"| Source
-    Source -->|"Enrich with sreportal.io/portal, sreportal.io/groups, sreportal.io/ignore\nRoute to portal (ignored endpoints dropped)"| DNSRecord
+    Source -->|"Enrich with sreportal.io/portal, sreportal.io/groups, sreportal.io/ignore, sreportal.io/bookmark*\nRoute to portal (ignored endpoints dropped)"| DNSRecord
     DNSRecord -->|"Watched by DNS controller"| DNSCtrl
     DNSCtrl -->|"Push projections"| Store
     Store -->|"Read by"| API

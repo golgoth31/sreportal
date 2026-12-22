@@ -461,7 +461,9 @@ type FQDN struct {
 	SyncStatus string `protobuf:"bytes,11,opt,name=sync_status,json=syncStatus,proto3" json:"sync_status,omitempty"`
 	// portals lists every portal this FQDN belongs to (post inter-DNS dedup).
 	// Sorted and deduplicated.
-	Portals       []string `protobuf:"bytes,12,rep,name=portals,proto3" json:"portals,omitempty"`
+	Portals []string `protobuf:"bytes,12,rep,name=portals,proto3" json:"portals,omitempty"`
+	// bookmark is set when the FQDN is declared as a DNS Links bookmark.
+	Bookmark      *Bookmark `protobuf:"bytes,13,opt,name=bookmark,proto3,oneof" json:"bookmark,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -582,6 +584,96 @@ func (x *FQDN) GetPortals() []string {
 	return nil
 }
 
+func (x *FQDN) GetBookmark() *Bookmark {
+	if x != nil {
+		return x.Bookmark
+	}
+	return nil
+}
+
+// Bookmark is an HTTP(S) shortcut for an FQDN, shown as a card on DNS Links.
+type Bookmark struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// scheme is http or https.
+	Scheme string `protobuf:"bytes,1,opt,name=scheme,proto3" json:"scheme,omitempty"`
+	// port is the URL port. Zero, or a port equal to the scheme default
+	// (443 for https, 80 for http), is omitted from the URL.
+	Port int32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	// path is the URL path, always starting with /.
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// icon is the selfh.st icon slug. Empty means a generic icon.
+	Icon string `protobuf:"bytes,4,opt,name=icon,proto3" json:"icon,omitempty"`
+	// url is the fully built bookmark href.
+	Url           string `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Bookmark) Reset() {
+	*x = Bookmark{}
+	mi := &file_sreportal_v1_dns_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Bookmark) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Bookmark) ProtoMessage() {}
+
+func (x *Bookmark) ProtoReflect() protoreflect.Message {
+	mi := &file_sreportal_v1_dns_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Bookmark.ProtoReflect.Descriptor instead.
+func (*Bookmark) Descriptor() ([]byte, []int) {
+	return file_sreportal_v1_dns_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Bookmark) GetScheme() string {
+	if x != nil {
+		return x.Scheme
+	}
+	return ""
+}
+
+func (x *Bookmark) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *Bookmark) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Bookmark) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *Bookmark) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
 var File_sreportal_v1_dns_proto protoreflect.FileDescriptor
 
 const file_sreportal_v1_dns_proto_rawDesc = "" +
@@ -611,7 +703,7 @@ const file_sreportal_v1_dns_proto_rawDesc = "" +
 	"\x11OriginResourceRef\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"\xd9\x03\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\x9f\x04\n" +
 	"\x04FQDN\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x16\n" +
@@ -628,8 +720,16 @@ const file_sreportal_v1_dns_proto_rawDesc = "" +
 	" \x01(\v2\x1f.sreportal.v1.OriginResourceRefH\x00R\toriginRef\x88\x01\x01\x12\x1f\n" +
 	"\vsync_status\x18\v \x01(\tR\n" +
 	"syncStatus\x12\x18\n" +
-	"\aportals\x18\f \x03(\tR\aportalsB\r\n" +
-	"\v_origin_ref*s\n" +
+	"\aportals\x18\f \x03(\tR\aportals\x127\n" +
+	"\bbookmark\x18\r \x01(\v2\x16.sreportal.v1.BookmarkH\x01R\bbookmark\x88\x01\x01B\r\n" +
+	"\v_origin_refB\v\n" +
+	"\t_bookmark\"p\n" +
+	"\bBookmark\x12\x16\n" +
+	"\x06scheme\x18\x01 \x01(\tR\x06scheme\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\x05R\x04port\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x12\n" +
+	"\x04icon\x18\x04 \x01(\tR\x04icon\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url*s\n" +
 	"\n" +
 	"UpdateType\x12\x1b\n" +
 	"\x17UPDATE_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -655,7 +755,7 @@ func file_sreportal_v1_dns_proto_rawDescGZIP() []byte {
 }
 
 var file_sreportal_v1_dns_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_sreportal_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_sreportal_v1_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_sreportal_v1_dns_proto_goTypes = []any{
 	(UpdateType)(0),               // 0: sreportal.v1.UpdateType
 	(*ListFQDNsRequest)(nil),      // 1: sreportal.v1.ListFQDNsRequest
@@ -664,23 +764,25 @@ var file_sreportal_v1_dns_proto_goTypes = []any{
 	(*StreamFQDNsResponse)(nil),   // 4: sreportal.v1.StreamFQDNsResponse
 	(*OriginResourceRef)(nil),     // 5: sreportal.v1.OriginResourceRef
 	(*FQDN)(nil),                  // 6: sreportal.v1.FQDN
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*Bookmark)(nil),              // 7: sreportal.v1.Bookmark
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
 }
 var file_sreportal_v1_dns_proto_depIdxs = []int32{
 	6, // 0: sreportal.v1.ListFQDNsResponse.fqdns:type_name -> sreportal.v1.FQDN
 	0, // 1: sreportal.v1.StreamFQDNsResponse.type:type_name -> sreportal.v1.UpdateType
 	6, // 2: sreportal.v1.StreamFQDNsResponse.fqdn:type_name -> sreportal.v1.FQDN
-	7, // 3: sreportal.v1.FQDN.last_seen:type_name -> google.protobuf.Timestamp
+	8, // 3: sreportal.v1.FQDN.last_seen:type_name -> google.protobuf.Timestamp
 	5, // 4: sreportal.v1.FQDN.origin_ref:type_name -> sreportal.v1.OriginResourceRef
-	1, // 5: sreportal.v1.DNSService.ListFQDNs:input_type -> sreportal.v1.ListFQDNsRequest
-	3, // 6: sreportal.v1.DNSService.StreamFQDNs:input_type -> sreportal.v1.StreamFQDNsRequest
-	2, // 7: sreportal.v1.DNSService.ListFQDNs:output_type -> sreportal.v1.ListFQDNsResponse
-	4, // 8: sreportal.v1.DNSService.StreamFQDNs:output_type -> sreportal.v1.StreamFQDNsResponse
-	7, // [7:9] is the sub-list for method output_type
-	5, // [5:7] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	7, // 5: sreportal.v1.FQDN.bookmark:type_name -> sreportal.v1.Bookmark
+	1, // 6: sreportal.v1.DNSService.ListFQDNs:input_type -> sreportal.v1.ListFQDNsRequest
+	3, // 7: sreportal.v1.DNSService.StreamFQDNs:input_type -> sreportal.v1.StreamFQDNsRequest
+	2, // 8: sreportal.v1.DNSService.ListFQDNs:output_type -> sreportal.v1.ListFQDNsResponse
+	4, // 9: sreportal.v1.DNSService.StreamFQDNs:output_type -> sreportal.v1.StreamFQDNsResponse
+	8, // [8:10] is the sub-list for method output_type
+	6, // [6:8] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_sreportal_v1_dns_proto_init() }
@@ -695,7 +797,7 @@ func file_sreportal_v1_dns_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sreportal_v1_dns_proto_rawDesc), len(file_sreportal_v1_dns_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

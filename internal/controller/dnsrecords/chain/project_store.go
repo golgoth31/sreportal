@@ -80,6 +80,7 @@ func DNSRecordToFQDNViews(
 	}
 
 	groups := adapter.EndpointStatusToGroupsV2(record.Status.Endpoints, groupMapping)
+	bookmarks := bookmarksByEndpoint(record.Status.Endpoints)
 
 	seen := make(map[string]*domaindns.FQDNView)
 
@@ -103,6 +104,7 @@ func DNSRecordToFQDNViews(
 					Portals:     []string{record.Spec.PortalRef},
 					Namespace:   record.Namespace,
 					SyncStatus:  string(fqdn.SyncStatus),
+					Bookmark:    bookmarks[fqdn.FQDN+"/"+fqdn.RecordType],
 				}
 				if fqdn.OriginRef != nil {
 					raw := fqdn.OriginRef.Kind + "/" + fqdn.OriginRef.Namespace + "/" + fqdn.OriginRef.Name
@@ -123,4 +125,18 @@ func DNSRecordToFQDNViews(
 		return views[i].Name < views[j].Name
 	})
 	return views
+}
+
+// bookmarksByEndpoint decodes the bookmark labels that MaterialiseEntriesHandler
+// wrote from already-sanitized specs. Warnings were logged upstream (DNS
+// upsert for auto entries, materialise for manual ones), so they are not
+// logged again here on every projection.
+func bookmarksByEndpoint(endpoints []v1alpha2.EndpointStatus) map[string]*domaindns.Bookmark {
+	out := make(map[string]*domaindns.Bookmark, len(endpoints))
+	for _, ep := range endpoints {
+		if bm, _ := domaindns.ParseBookmark(ep.Labels, ep.DNSName, ep.RecordType); bm != nil {
+			out[ep.DNSName+"/"+ep.RecordType] = bm
+		}
+	}
+	return out
 }

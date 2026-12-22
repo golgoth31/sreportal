@@ -165,6 +165,33 @@ spec:
                         description: FQDNStatus represents the status of an aggregated
                           FQDN
                         properties:
+                          bookmark:
+                            description: bookmark is set when the FQDN is declared
+                              as a DNS Links bookmark.
+                            properties:
+                              icon:
+                                description: icon is the selfh.st icon slug.
+                                maxLength: 128
+                                pattern: ^[a-z0-9._-]+$
+                                type: string
+                              path:
+                                description: path is the URL path, starting with /.
+                                pattern: ^/
+                                type: string
+                              port:
+                                description: port is the URL port. Zero means the
+                                  scheme default.
+                                format: int32
+                                maximum: 65535
+                                minimum: 0
+                                type: integer
+                              scheme:
+                                description: scheme is the URL scheme (http or https).
+                                enum:
+                                - http
+                                - https
+                                type: string
+                            type: object
                           description:
                             description: description is an optional description for
                               the FQDN

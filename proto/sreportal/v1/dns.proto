@@ -136,4 +136,26 @@ message FQDN {
   // portals lists every portal this FQDN belongs to (post inter-DNS dedup).
   // Sorted and deduplicated.
   repeated string portals = 12;
+
+  // bookmark is set when the FQDN is declared as a DNS Links bookmark.
+  optional Bookmark bookmark = 13;
+}
+
+// Bookmark is an HTTP(S) shortcut for an FQDN, shown as a card on DNS Links.
+message Bookmark {
+  // scheme is http or https.
+  string scheme = 1;
+
+  // port is the URL port. Zero, or a port equal to the scheme default
+  // (443 for https, 80 for http), is omitted from the URL.
+  int32 port = 2;
+
+  // path is the URL path, always starting with /.
+  string path = 3;
+
+  // icon is the selfh.st icon slug. Empty means a generic icon.
+  string icon = 4;
+
+  // url is the fully built bookmark href.
+  string url = 5;
 }

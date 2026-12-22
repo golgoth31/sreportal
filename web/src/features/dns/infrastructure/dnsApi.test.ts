@@ -26,6 +26,13 @@ describe("listFqdns", () => {
               dnsResourceNamespace: "kube-system",
               syncStatus: "sync",
               portals: ["main", "staging"],
+              bookmark: {
+                scheme: "https",
+                port: 8443,
+                path: "/login",
+                icon: "grafana",
+                url: "https://svc.cluster.local:8443/login",
+              },
             }),
           ]),
         ),
@@ -46,6 +53,13 @@ describe("listFqdns", () => {
       dnsResourceNamespace: "kube-system",
       syncStatus: "sync",
       portals: ["main", "staging"],
+      bookmark: {
+        scheme: "https",
+        port: 8443,
+        path: "/login",
+        icon: "grafana",
+        url: "https://svc.cluster.local:8443/login",
+      },
     });
   });
 

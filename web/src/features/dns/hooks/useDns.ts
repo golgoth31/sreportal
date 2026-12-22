@@ -4,6 +4,7 @@ import {
   extractGroupNames,
   filterFqdns,
   groupFqdnsByGroup,
+  selectBookmarks,
 } from "../domain/dns.types";
 import { useDnsQuery } from "./useDnsQuery";
 
@@ -25,6 +26,7 @@ export function useDns(portal: string) {
   );
 
   const groups = useMemo(() => extractGroupNames(fqdns), [fqdns]);
+  const bookmarks = useMemo(() => selectBookmarks(filtered), [filtered]);
 
   const clearFilters = useCallback(() => {
     setSearchTerm("");
@@ -35,6 +37,7 @@ export function useDns(portal: string) {
     fqdns,
     filtered,
     groupedByGroup,
+    bookmarks,
     groups,
     totalCount: fqdns.length,
     filteredCount: filtered.length,

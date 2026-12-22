@@ -4,17 +4,28 @@ import { createGrpcWebTransport } from "@connectrpc/connect-web";
 
 import {
   DNSService,
+  type Bookmark as ProtoBookmark,
   type FQDN,
   ListFQDNsRequestSchema,
   type OriginResourceRef,
 } from "@/gen/sreportal/v1/dns_pb";
-import type { Fqdn, OriginRef, SyncStatus } from "../domain/dns.types";
+import type { Bookmark, Fqdn, OriginRef, SyncStatus } from "../domain/dns.types";
 
 const transport = createGrpcWebTransport({ baseUrl: window.location.origin });
 const client = createClient(DNSService, transport);
 
 function toDomainOriginRef(ref: OriginResourceRef): OriginRef {
   return { kind: ref.kind, namespace: ref.namespace, name: ref.name };
+}
+
+function toDomainBookmark(bookmark: ProtoBookmark): Bookmark {
+  return {
+    scheme: bookmark.scheme === "http" ? "http" : "https",
+    port: bookmark.port,
+    path: bookmark.path,
+    icon: bookmark.icon,
+    url: bookmark.url,
+  };
 }
 
 function toDomainFqdn(f: FQDN): Fqdn {
@@ -30,6 +41,7 @@ function toDomainFqdn(f: FQDN): Fqdn {
     originRef: f.originRef ? toDomainOriginRef(f.originRef) : undefined,
     syncStatus: f.syncStatus as SyncStatus,
     portals: [...f.portals],
+    bookmark: f.bookmark ? toDomainBookmark(f.bookmark) : undefined,
   };
 }
 

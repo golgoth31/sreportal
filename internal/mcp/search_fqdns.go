@@ -29,15 +29,25 @@ import (
 
 // FQDNResult represents a single FQDN in the search results
 type FQDNResult struct {
-	Name        string   `json:"name"`
-	Source      string   `json:"source"`
-	Group       string   `json:"group"`
-	Description string   `json:"description,omitempty"`
-	RecordType  string   `json:"record_type"`
-	Targets     []string `json:"targets"`
-	SyncStatus  string   `json:"sync_status,omitempty"`
-	Portal      string   `json:"portal,omitempty"`
-	Namespace   string   `json:"namespace,omitempty"`
+	Name        string          `json:"name"`
+	Source      string          `json:"source"`
+	Group       string          `json:"group"`
+	Description string          `json:"description,omitempty"`
+	RecordType  string          `json:"record_type"`
+	Targets     []string        `json:"targets"`
+	SyncStatus  string          `json:"sync_status,omitempty"`
+	Portal      string          `json:"portal,omitempty"`
+	Namespace   string          `json:"namespace,omitempty"`
+	Bookmark    *BookmarkResult `json:"bookmark,omitempty"`
+}
+
+// BookmarkResult is the MCP projection of an FQDN bookmark.
+type BookmarkResult struct {
+	Scheme string `json:"scheme"`
+	Port   int    `json:"port,omitempty"`
+	Path   string `json:"path"`
+	Icon   string `json:"icon,omitempty"`
+	URL    string `json:"url"`
 }
 
 // handleSearchFQDNs handles the search_fqdns tool call
@@ -81,7 +91,7 @@ func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolR
 			groupName = v.Groups[0]
 		}
 
-		results = append(results, FQDNResult{
+		result := FQDNResult{
 			Name:        v.Name,
 			Source:      string(v.Source),
 			Group:       groupName,
@@ -91,7 +101,17 @@ func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolR
 			SyncStatus:  v.SyncStatus,
 			Portal:      v.FirstPortal(),
 			Namespace:   v.Namespace,
-		})
+		}
+		if v.Bookmark != nil {
+			result.Bookmark = &BookmarkResult{
+				Scheme: v.Bookmark.Scheme,
+				Port:   v.Bookmark.Port,
+				Path:   v.Bookmark.Path,
+				Icon:   v.Bookmark.Icon,
+				URL:    v.Bookmark.URL(v.Name),
+			}
+		}
+		results = append(results, result)
 	}
 
 	if len(results) == 0 {

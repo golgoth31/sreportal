@@ -68,6 +68,13 @@ const (
 	// Defaults to "operational" when absent.
 	ComponentStatusAnnotationKey = "sreportal.io/component-status"
 
+	// Bookmark annotation keys; defined in the domain package.
+	BookmarkAnnotationKey       = domaindns.BookmarkAnnotationKey
+	BookmarkSchemeAnnotationKey = domaindns.BookmarkSchemeAnnotationKey
+	BookmarkPortAnnotationKey   = domaindns.BookmarkPortAnnotationKey
+	BookmarkPathAnnotationKey   = domaindns.BookmarkPathAnnotationKey
+	BookmarkIconAnnotationKey   = domaindns.BookmarkIconAnnotationKey
+
 	// ManagedByLabelKey marks auto-created Component CRs so orphan cleanup
 	// only deletes components that were created by the same controller.
 	ManagedByLabelKey = "sreportal.io/managed-by"
@@ -100,6 +107,11 @@ var SreportalAnnotations = []string{
 	ComponentDescriptionAnnotationKey,
 	ComponentLinkAnnotationKey,
 	ComponentStatusAnnotationKey,
+	BookmarkAnnotationKey,
+	BookmarkSchemeAnnotationKey,
+	BookmarkPortAnnotationKey,
+	BookmarkPathAnnotationKey,
+	BookmarkIconAnnotationKey,
 }
 
 // ComponentAnnotations holds the component metadata extracted from annotations.

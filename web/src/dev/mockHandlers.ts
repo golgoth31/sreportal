@@ -7,6 +7,7 @@ import { create, toBinary, type DescMessage, type MessageInitShape, type Message
 import { http, HttpResponse } from "msw/http";
 
 import {
+  BookmarkSchema,
   FQDNSchema,
   ListFQDNsResponseSchema,
 } from "@/gen/sreportal/v1/dns_pb";
@@ -157,6 +158,13 @@ const fqdn = (
   source: "manual" | "external-dns" = "external-dns",
   recordType = "A",
   targets: string[] = [],
+  bookmark?: {
+    scheme: string;
+    port: number;
+    path: string;
+    icon: string;
+    url: string;
+  },
 ) =>
   create(FQDNSchema, {
     name,
@@ -169,20 +177,45 @@ const fqdn = (
     dnsResourceName: "dns-sample",
     dnsResourceNamespace: "default",
     portals: ["main"],
+    bookmark: bookmark ? create(BookmarkSchema, bookmark) : undefined,
   });
 
 const FQDNS = [
   fqdn("api.public.acme.io", ["api.public"], "Public REST API gateway", "sync", "external-dns", "A", ["34.107.224.12"]),
   fqdn("checkout.api.public.acme.io", ["api.public"], "Checkout sub-domain", "sync", "external-dns", "A", ["34.107.224.18"]),
   fqdn("orders.api.public.acme.io", ["api.public"], "Orders service", "sync", "external-dns", "A", ["34.107.224.21"]),
-  fqdn("billing.public.acme.io", ["api.public"], "Billing CNAME (drifting)", "outofsync", "manual", "CNAME", ["billing-lb.elb.amazonaws.com"]),
+  fqdn("billing.public.acme.io", ["api.public"], "Billing CNAME (drifting)", "outofsync", "manual", "CNAME", ["billing-lb.elb.amazonaws.com"], {
+    scheme: "https",
+    port: 0,
+    path: "/",
+    icon: "",
+    url: "https://billing.public.acme.io/",
+  }),
   fqdn("search.api.public.acme.io", ["api.public"], "Search service", "sync", "external-dns", "A", ["34.107.224.27"]),
-  fqdn("grafana.infra.acme.io", ["infra.observability"], "Grafana dashboards", "sync", "external-dns", "A", ["10.20.4.81"]),
-  fqdn("prometheus.infra.acme.io", ["infra.observability"], "Prometheus metrics", "sync", "external-dns", "A", ["10.20.4.82"]),
+  fqdn("grafana.infra.acme.io", ["infra.observability"], "Grafana dashboards", "sync", "external-dns", "A", ["10.20.4.81"], {
+    scheme: "https",
+    port: 0,
+    path: "/",
+    icon: "grafana",
+    url: "https://grafana.infra.acme.io/",
+  }),
+  fqdn("prometheus.infra.acme.io", ["infra.observability"], "Prometheus metrics", "sync", "external-dns", "A", ["10.20.4.82"], {
+    scheme: "http",
+    port: 9090,
+    path: "/",
+    icon: "prometheus",
+    url: "http://prometheus.infra.acme.io:9090/",
+  }),
   fqdn("tempo.infra.acme.io", ["infra.observability"], "Tempo traces", "sync", "external-dns", "A", ["10.20.4.83"]),
   fqdn("loki.infra.acme.io", ["infra.observability"], "Loki logs", "sync", "external-dns", "A", ["10.20.4.84"]),
   fqdn("alertmanager.infra.acme.io", ["infra.observability"], "Alertmanager UI", "sync", "external-dns", "A", ["10.20.4.85"]),
-  fqdn("argocd.infra.acme.io", ["infra.observability"], "ArgoCD GitOps", "sync", "external-dns", "A", ["10.20.4.94"]),
+  fqdn("argocd.infra.acme.io", ["infra.observability"], "ArgoCD GitOps", "sync", "external-dns", "A", ["10.20.4.94"], {
+    scheme: "https",
+    port: 0,
+    path: "/applications",
+    icon: "argo-cd",
+    url: "https://argocd.infra.acme.io/applications",
+  }),
   fqdn("dashboard.web.acme.io", ["web.dashboard"], "Customer web dashboard", "sync", "external-dns", "A", ["34.107.224.50"]),
   fqdn("admin.web.acme.io", ["web.dashboard"], "Internal admin dashboard", "sync", "external-dns", "A", ["10.20.4.50"]),
   fqdn("legacy-v1.acme.io", ["legacy.v1"], "Legacy v1 endpoint (to be retired)", "notavailable", "manual", "A", ["198.51.100.42"]),

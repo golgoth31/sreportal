@@ -17,6 +17,7 @@ type FQDNView struct {
 	Namespace   string   // DNS CR namespace
 	OriginRef   *ResourceRef
 	SyncStatus  string
+	Bookmark    *Bookmark
 }
 
 // FirstPortal returns the first portal in the view, or "" if none.

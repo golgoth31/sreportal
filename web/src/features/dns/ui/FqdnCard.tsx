@@ -10,8 +10,8 @@ import {
 } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { cn } from "@/lib/utils";
-import { hasSyncStatus, isSynced } from "../domain/dns.types";
-import type { Fqdn } from "../domain/dns.types";
+import { fqdnHref, hasSyncStatus, isSynced, type Fqdn } from "../domain/dns.types";
+import { syncDotClass } from "./syncDot";
 
 interface FqdnCardProps {
   fqdn: Fqdn;
@@ -42,9 +42,7 @@ export function FqdnCard({ fqdn }: FqdnCardProps) {
                 aria-label={syncTooltip}
                 className={cn(
                   "size-2 rounded-full shrink-0 inline-block",
-                  synced
-                    ? "bg-emerald-500 shadow-[0_0_6px_oklch(0.7_0.18_152/0.6)]"
-                    : "bg-rose-500 shadow-[0_0_6px_oklch(0.65_0.22_22/0.7)]"
+                  syncDotClass(synced)
                 )}
               />
             </TooltipTrigger>
@@ -54,7 +52,7 @@ export function FqdnCard({ fqdn }: FqdnCardProps) {
       </TableCell>
       <TableCell className="font-mono text-[13px]">
         <a
-          href={`https://${fqdn.name}`}
+          href={fqdnHref(fqdn)}
           target="_blank"
           rel="noopener noreferrer"
           className="text-foreground hover:text-primary font-mono font-medium hover:underline underline-offset-4 decoration-primary/40 truncate block min-w-0 transition-colors"
