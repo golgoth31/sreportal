@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.43.0](https://github.com/golgoth31/sreportal/compare/v1.42.0...v1.43.0) (2026-12-22)
+
+
+### Features
+
+* **dns:** add DNS Links bookmark cards ([#421](https://github.com/golgoth31/sreportal/issues/421)) ([5166216](https://github.com/golgoth31/sreportal/commit/5166216d9e6373a6de7ebc94b6f487ca72ddc681))
+
+
+### Bug Fixes
+
+* **deps:** update go-deps ([#423](https://github.com/golgoth31/sreportal/issues/423)) ([ed25c23](https://github.com/golgoth31/sreportal/commit/ed25c2335bbfebb91b1af233cf433d6dbef6aa30))
+* **deps:** update web-deps ([#424](https://github.com/golgoth31/sreportal/issues/424)) ([9b7c2b1](https://github.com/golgoth31/sreportal/commit/9b7c2b16f3a7085b34eea0851ecce1df0a14ce70))
+
 ## [1.42.0](https://github.com/golgoth31/sreportal/compare/v1.41.0...v1.42.0) (2026-12-21)
 
 
