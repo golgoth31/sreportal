@@ -41,51 +41,72 @@ type Bookmark struct {
 // It returns nil when the FQDN is not opted in, or when the record type is TXT.
 // Invalid optional values fall back to defaults and produce warnings.
 func ParseBookmark(labels map[string]string, fqdn, recordType string) (*Bookmark, []string) {
-	if recordType == "TXT" {
-		return nil, nil
-	}
-	if labels[BookmarkAnnotationKey] != bookmarkValueTrue {
+	if recordType == "TXT" || labels[BookmarkAnnotationKey] != bookmarkValueTrue {
 		return nil, nil
 	}
 
+	var warnings []string
+	port := 0
+	if raw := strings.TrimSpace(labels[BookmarkPortAnnotationKey]); raw != "" {
+		p, err := strconv.Atoi(raw)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("invalid bookmark port %q on %s", raw, fqdn))
+		} else {
+			port = p
+		}
+	}
+
+	bm, more := NewBookmark(
+		labels[BookmarkSchemeAnnotationKey],
+		port,
+		labels[BookmarkPathAnnotationKey],
+		labels[BookmarkIconAnnotationKey],
+		fqdn,
+	)
+	return bm, append(warnings, more...)
+}
+
+// NewBookmark builds a sanitized bookmark from typed values.
+// Empty values take defaults; invalid values fall back to defaults and produce warnings.
+func NewBookmark(scheme string, port int, path, icon, fqdn string) (*Bookmark, []string) {
 	bm := &Bookmark{
 		Scheme: schemeHTTPS,
 		Path:   defaultBookmarkPath,
 	}
 	var warnings []string
+	warn := func(field string, raw any) {
+		warnings = append(warnings, fmt.Sprintf("invalid bookmark %s %q on %s", field, fmt.Sprint(raw), fqdn))
+	}
 
-	if raw := strings.TrimSpace(labels[BookmarkSchemeAnnotationKey]); raw != "" {
-		scheme := strings.ToLower(raw)
-		if scheme == schemeHTTP || scheme == schemeHTTPS {
-			bm.Scheme = scheme
+	if raw := strings.TrimSpace(scheme); raw != "" {
+		if s := strings.ToLower(raw); s == schemeHTTP || s == schemeHTTPS {
+			bm.Scheme = s
 		} else {
-			warnings = append(warnings, fmt.Sprintf("invalid bookmark scheme %q on %s", raw, fqdn))
+			warn("scheme", raw)
 		}
 	}
 
-	if raw := strings.TrimSpace(labels[BookmarkPortAnnotationKey]); raw != "" {
-		port, err := strconv.Atoi(raw)
-		if err != nil || port < 1 || port > 65535 {
-			warnings = append(warnings, fmt.Sprintf("invalid bookmark port %q on %s", raw, fqdn))
-		} else {
+	if port != 0 {
+		if port >= 1 && port <= 65535 {
 			bm.Port = port
+		} else {
+			warn("port", port)
 		}
 	}
 
-	if raw := strings.TrimSpace(labels[BookmarkPathAnnotationKey]); raw != "" {
+	if raw := strings.TrimSpace(path); raw != "" {
 		if strings.HasPrefix(raw, "/") {
 			bm.Path = raw
 		} else {
-			warnings = append(warnings, fmt.Sprintf("invalid bookmark path %q on %s", raw, fqdn))
+			warn("path", raw)
 		}
 	}
 
-	if raw := strings.TrimSpace(labels[BookmarkIconAnnotationKey]); raw != "" {
-		icon := strings.ToLower(raw)
-		if bookmarkIconRe.MatchString(icon) {
-			bm.Icon = icon
+	if raw := strings.TrimSpace(icon); raw != "" {
+		if i := strings.ToLower(raw); bookmarkIconRe.MatchString(i) {
+			bm.Icon = i
 		} else {
-			warnings = append(warnings, fmt.Sprintf("invalid bookmark icon %q on %s", raw, fqdn))
+			warn("icon", raw)
 		}
 	}
 

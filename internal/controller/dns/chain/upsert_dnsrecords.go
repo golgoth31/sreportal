@@ -142,9 +142,7 @@ func endpointsToEntries(eps []*endpoint.Endpoint) []sreportalv1alpha2.DNSRecordE
 			if r, rok := e.Labels[endpoint.ResourceLabelKey]; rok {
 				entry.OriginRef = r
 			}
-			if bm := adapter.BookmarkSpecFromLabels(e.Labels, e.DNSName, e.RecordType); bm != nil {
-				entry.Bookmark = bm
-			}
+			entry.Bookmark = adapter.BookmarkSpecFromLabels(e.Labels, e.DNSName, e.RecordType)
 			byKey[k] = entry
 		}
 		entry.Targets = append(entry.Targets, e.Targets...)

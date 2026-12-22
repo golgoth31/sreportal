@@ -108,8 +108,9 @@ const SELFHST_ICON_CDN = "https://cdn.jsdelivr.net/gh/selfhst/icons@main";
 export function selectBookmarks(fqdns: readonly Fqdn[]): Fqdn[] {
   const seen = new Set<string>();
   const bookmarks: Fqdn[] = [];
-  for (const fqdn of [...fqdns].sort((a, b) => a.name.localeCompare(b.name))) {
-    if (!fqdn.bookmark || seen.has(fqdn.name)) {
+  const withBookmark = fqdns.filter((f) => f.bookmark);
+  for (const fqdn of withBookmark.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (seen.has(fqdn.name)) {
       continue;
     }
     seen.add(fqdn.name);

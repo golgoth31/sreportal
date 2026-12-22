@@ -22,6 +22,7 @@ import (
 	"strconv"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
@@ -134,8 +135,8 @@ func (s *DNSService) StreamFQDNs(
 	// Build previous-state map for diffing.
 	previousFQDNs := make(map[string]*dnsv1.FQDN, len(views))
 	for _, v := range views {
-		proto := fqdnViewToProto(v)
-		previousFQDNs[proto.Name+"/"+proto.RecordType] = proto
+		f := fqdnViewToProto(v)
+		previousFQDNs[f.Name+"/"+f.RecordType] = f
 	}
 
 	// Wait for store notifications and diff.
@@ -265,14 +266,7 @@ func fqdnEqual(a, b *dnsv1.FQDN) bool {
 			return false
 		}
 	}
-	return bookmarkEqual(a.Bookmark, b.Bookmark)
-}
-
-func bookmarkEqual(a, b *dnsv1.Bookmark) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return a.Scheme == b.Scheme && a.Port == b.Port && a.Path == b.Path && a.Icon == b.Icon && a.Url == b.Url
+	return proto.Equal(a.Bookmark, b.Bookmark)
 }
 
 // decodePageToken decodes an opaque page cursor back to an integer offset.

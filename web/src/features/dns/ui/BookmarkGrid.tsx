@@ -7,8 +7,10 @@ import {
   bookmarkTitle,
   hasSyncStatus,
   isSynced,
+  type Bookmark,
   type Fqdn,
 } from "../domain/dns.types";
+import { syncDotClass } from "./syncDot";
 
 interface BookmarkGridProps {
   fqdns: readonly Fqdn[];
@@ -28,26 +30,26 @@ export function BookmarkGrid({ fqdns }: BookmarkGridProps) {
         Bookmarks
       </h2>
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 lg:grid-cols-6">
-        {fqdns.map((fqdn) => (
-          <BookmarkTile key={fqdn.name} fqdn={fqdn} />
-        ))}
+        {fqdns.map((fqdn) =>
+          fqdn.bookmark ? (
+            <BookmarkTile
+              key={fqdn.name}
+              fqdn={fqdn}
+              bookmark={fqdn.bookmark}
+            />
+          ) : null,
+        )}
       </div>
     </section>
   );
 }
 
-function BookmarkTile({ fqdn }: { fqdn: Fqdn }) {
-  const bookmark = fqdn.bookmark;
-  if (!bookmark) {
-    return null;
-  }
-
+function BookmarkTile({ fqdn, bookmark }: { fqdn: Fqdn; bookmark: Bookmark }) {
   const title = bookmarkTitle(fqdn);
   const hostLabel =
     bookmark.path && bookmark.path !== "/"
       ? `${fqdn.name}${bookmark.path}`
       : fqdn.name;
-  const synced = isSynced(fqdn.syncStatus);
 
   return (
     <a
@@ -64,9 +66,7 @@ function BookmarkTile({ fqdn }: { fqdn: Fqdn }) {
             aria-hidden="true"
             className={cn(
               "absolute -right-1 -top-1 size-2 rounded-full",
-              synced
-                ? "bg-emerald-500 shadow-[0_0_6px_oklch(0.7_0.18_152/0.6)]"
-                : "bg-rose-500 shadow-[0_0_6px_oklch(0.65_0.22_22/0.7)]",
+              syncDotClass(isSynced(fqdn.syncStatus)),
             )}
           />
         ) : null}
@@ -88,7 +88,7 @@ function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
     icon ? "svg" : "fallback",
   );
 
-  if (!icon || format === "fallback") {
+  if (format === "fallback") {
     return (
       <span
         aria-label="Generic bookmark icon"

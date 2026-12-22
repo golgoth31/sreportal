@@ -11,6 +11,7 @@ import {
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { cn } from "@/lib/utils";
 import { fqdnHref, hasSyncStatus, isSynced, type Fqdn } from "../domain/dns.types";
+import { syncDotClass } from "./syncDot";
 
 interface FqdnCardProps {
   fqdn: Fqdn;
@@ -41,9 +42,7 @@ export function FqdnCard({ fqdn }: FqdnCardProps) {
                 aria-label={syncTooltip}
                 className={cn(
                   "size-2 rounded-full shrink-0 inline-block",
-                  synced
-                    ? "bg-emerald-500 shadow-[0_0_6px_oklch(0.7_0.18_152/0.6)]"
-                    : "bg-rose-500 shadow-[0_0_6px_oklch(0.65_0.22_22/0.7)]"
+                  syncDotClass(synced)
                 )}
               />
             </TooltipTrigger>
