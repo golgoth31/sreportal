@@ -90,7 +90,7 @@ controllerManager:
       readOnlyRootFilesystem: true
     image:
       repository: ghcr.io/golgoth31/sreportal
-      tag: 1.43.0
+      tag: 1.43.1
     resources:
       limits:
         cpu: 500m
