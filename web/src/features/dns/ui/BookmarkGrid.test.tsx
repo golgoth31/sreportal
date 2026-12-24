@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw/http";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { server } from "@/test/msw/server";
 import type { Fqdn } from "../domain/dns.types";
 import { BookmarkGrid } from "./BookmarkGrid";
 
@@ -26,6 +28,7 @@ const grafana: Fqdn = {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.classList.remove("dark");
 });
 
 describe("BookmarkGrid", () => {
@@ -89,6 +92,86 @@ describe("BookmarkGrid", () => {
     expect(container.querySelector("span[aria-hidden='true']")).not.toBeNull();
     rerender(<BookmarkGrid fqdns={[{ ...grafana, syncStatus: "" }]} />);
     expect(container.querySelector("span[aria-hidden='true']")).toBeNull();
+  });
+
+  it("uses the light-ink icon on a dark theme when the standard SVG is dark", async () => {
+    document.documentElement.classList.add("dark");
+    server.use(
+      http.get(
+        "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/github.svg",
+        () =>
+          HttpResponse.text(
+            '<svg xmlns="http://www.w3.org/2000/svg"><path fill="#1b1f23"/></svg>',
+            { headers: { "Content-Type": "image/svg+xml" } },
+          ),
+      ),
+    );
+    render(
+      <BookmarkGrid
+        fqdns={[
+          {
+            ...grafana,
+            name: "github.example.com",
+            description: "GitHub",
+            bookmark: {
+              ...grafana.bookmark!,
+              icon: "github",
+              url: "https://github.example.com/",
+            },
+          },
+        ]}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: /github icon/i })).toHaveAttribute(
+        "src",
+        "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/github-light.svg",
+      );
+    });
+  });
+
+  it("keeps a colourful icon on a dark theme", async () => {
+    document.documentElement.classList.add("dark");
+    server.use(
+      http.get(
+        "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/grafana.svg",
+        () =>
+          HttpResponse.text(
+            '<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="g"/><path fill="url(#g)"/></svg>',
+            { headers: { "Content-Type": "image/svg+xml" } },
+          ),
+      ),
+    );
+    render(<BookmarkGrid fqdns={[grafana]} />);
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: /grafana icon/i })).toHaveAttribute(
+        "src",
+        "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/grafana.svg",
+      );
+    });
+  });
+
+  it("keeps the standard icon on a light theme", () => {
+    render(
+      <BookmarkGrid
+        fqdns={[
+          {
+            ...grafana,
+            name: "github.example.com",
+            description: "GitHub",
+            bookmark: {
+              ...grafana.bookmark!,
+              icon: "github",
+              url: "https://github.example.com/",
+            },
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("img", { name: /github icon/i })).toHaveAttribute(
+      "src",
+      "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/github.svg",
+    );
   });
 
   it("never renders a non-http(s) bookmark URL", () => {

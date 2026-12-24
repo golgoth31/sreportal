@@ -149,7 +149,97 @@ export function bookmarkTitle(fqdn: Fqdn): string {
   return fqdn.name.split(".")[0] ?? fqdn.name;
 }
 
-/** selfh.st icon URL for a slug. */
-export function bookmarkIconUrl(icon: string, format: "svg" | "png"): string {
-  return `${SELFHST_ICON_CDN}/${format}/${icon}.${format}`;
+/** selfh.st icon URL for a slug. `light` selects the pale ink variant. */
+export function bookmarkIconUrl(
+  icon: string,
+  format: "svg" | "png",
+  ink?: "light",
+): string {
+  const slug = ink === "light" ? `${icon}-light` : icon;
+  return `${SELFHST_ICON_CDN}/${format}/${slug}.${format}`;
+}
+
+const DARK_INK_LUMINANCE = 0.15;
+
+function channelLuminance(value: number): number {
+  const c = value / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(r: number, g: number, b: number): number {
+  return (
+    0.2126 * channelLuminance(r) +
+    0.7152 * channelLuminance(g) +
+    0.0722 * channelLuminance(b)
+  );
+}
+
+function parseHexRgb(color: string): [number, number, number] | null {
+  const hex = color.slice(1);
+  if (hex.length === 3 || hex.length === 4) {
+    const r = hex.charAt(0);
+    const g = hex.charAt(1);
+    const b = hex.charAt(2);
+    return [
+      Number.parseInt(r + r, 16),
+      Number.parseInt(g + g, 16),
+      Number.parseInt(b + b, 16),
+    ];
+  }
+  if (hex.length === 6 || hex.length === 8) {
+    return [
+      Number.parseInt(hex.slice(0, 2), 16),
+      Number.parseInt(hex.slice(2, 4), 16),
+      Number.parseInt(hex.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+/** Relative luminance of a paint, or null when the paint should be ignored. */
+function paintLuminance(paint: string): number | null {
+  const value = paint.trim().toLowerCase();
+  if (value === "none" || value === "transparent") {
+    return null;
+  }
+  if (value.startsWith("url(") || value === "white") {
+    return 1;
+  }
+  if (value === "black") {
+    return 0;
+  }
+  if (value.startsWith("#")) {
+    const rgb = parseHexRgb(value);
+    return rgb ? relativeLuminance(...rgb) : 1;
+  }
+  const rgb = value.match(
+    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/,
+  );
+  if (rgb) {
+    return relativeLuminance(Number(rgb[1]), Number(rgb[2]), Number(rgb[3]));
+  }
+  return 1;
+}
+
+/**
+ * True when an SVG would disappear on the dark canvas: no paint (default
+ * black) or every explicit fill/stroke is dark. Gradients count as visible.
+ */
+export function svgInkIsDark(svg: string): boolean {
+  if (
+    /<(?:linear|radial)Gradient\b/i.test(svg) ||
+    /(?:fill|stroke)\s*=\s*["']url\(/i.test(svg)
+  ) {
+    return false;
+  }
+  const paints = [
+    ...svg.matchAll(/(?:fill|stroke)\s*=\s*["']([^"']+)["']/gi),
+  ].map((match) => match[1] ?? "");
+  const luminances = paints
+    .map(paintLuminance)
+    .filter((value): value is number => value !== null);
+  if (luminances.length === 0) {
+    return true;
+  }
+  return luminances.every((value) => value < DARK_INK_LUMINANCE);
 }

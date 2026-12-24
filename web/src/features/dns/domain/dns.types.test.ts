@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   bookmarkIconUrl,
   bookmarkTitle,
+  svgInkIsDark,
   extractGroupNames,
   filterFqdns,
   fqdnHref,
@@ -190,6 +191,36 @@ describe("bookmarks", () => {
     expect(bookmarkIconUrl("grafana", "svg")).toBe(
       "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/grafana.svg",
     );
+  });
+
+  it("builds the selfh.st light-ink URL used on dark backgrounds", () => {
+    expect(bookmarkIconUrl("github", "svg", "light")).toBe(
+      "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/github-light.svg",
+    );
+  });
+
+  it("treats a near-black monochrome SVG as dark ink", () => {
+    expect(
+      svgInkIsDark(
+        '<svg><path d="M0 0" fill="#1b1f23" fill-rule="evenodd"/></svg>',
+      ),
+    ).toBe(true);
+  });
+
+  it("treats an SVG with no fill as dark ink", () => {
+    expect(svgInkIsDark('<svg><path d="M0 0"/></svg>')).toBe(true);
+  });
+
+  it("treats a gradient logo as visible ink", () => {
+    expect(
+      svgInkIsDark(
+        '<svg><linearGradient id="g"/><path fill="url(#g)"/></svg>',
+      ),
+    ).toBe(false);
+  });
+
+  it("treats a teal logo as visible ink", () => {
+    expect(svgInkIsDark('<svg><path fill="#24a1c1"/></svg>')).toBe(false);
   });
 });
 

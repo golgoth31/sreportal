@@ -111,7 +111,7 @@ Declares a discovered FQDN as a DNS Links bookmark. When set to `"true"`, the FQ
 | `sreportal.io/bookmark-scheme` | No | `https` | `http` or `https` (case-insensitive). |
 | `sreportal.io/bookmark-port` | No | scheme default | TCP port `1`–`65535`. A port equal to the scheme default (`443` for `https`, `80` for `http`) is omitted from the URL. |
 | `sreportal.io/bookmark-path` | No | `/` | Path starting with `/`, without control characters. |
-| `sreportal.io/bookmark-icon` | No | generic globe | [selfh.st](https://selfh.st/icons/) icon slug (for example `grafana`), matching `^[a-z0-9._-]+$` after lowercasing, at most 128 characters. |
+| `sreportal.io/bookmark-icon` | No | generic globe | [selfh.st](https://selfh.st/icons/) icon slug (for example `grafana`), matching `^[a-z0-9._-]+$` after lowercasing, at most 128 characters. On the dark theme, a monochrome dark SVG is replaced by the matching selfh.st `-light` variant when that file exists. |
 
 The card URL is `{scheme}://{fqdn}[:port]{path}`. Invalid optional values fall back to the defaults.
 
