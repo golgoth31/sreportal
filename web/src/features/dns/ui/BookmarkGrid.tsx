@@ -91,10 +91,12 @@ function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
   const [format, setFormat] = useState<"svg" | "png" | "fallback">(
     icon ? "svg" : "fallback",
   );
-  const [lightMissing, setLightMissing] = useState(false);
-  const inspect = dark && format === "svg" && !lightMissing;
-  const { data: needsLightInk, isPending } = useIconNeedsLightInk(icon, inspect);
-  const lightInk = inspect && needsLightInk === true;
+  const inspect = dark && format === "svg";
+  const { needsLightInk, isPending, markLightMissing } = useIconNeedsLightInk(
+    icon,
+    inspect,
+  );
+  const lightInk = inspect && needsLightInk;
 
   if (format === "fallback") {
     return (
@@ -113,14 +115,14 @@ function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
 
   return (
     <img
-      src={bookmarkIconUrl(icon, format, lightInk ? "light" : undefined)}
+      src={bookmarkIconUrl(lightInk ? `${icon}-light` : icon, format)}
       alt={`${title} icon`}
       width={32}
       height={32}
       className="size-8 object-contain"
       onError={() => {
         if (lightInk) {
-          setLightMissing(true);
+          markLightMissing();
           return;
         }
         setFormat(format === "svg" ? "png" : "fallback");

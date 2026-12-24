@@ -77,10 +77,11 @@ function serveGithubSvg() {
 
 const queryIcon = () => screen.queryByRole("img", { name: /github icon/i });
 
-async function expectIcon(path: string) {
-  await waitFor(() => {
-    expect(queryIcon()).toHaveAttribute("src", `${CDN}/${path}`);
-  });
+async function expectIcon(path: string, timeout?: number) {
+  await waitFor(
+    () => expect(queryIcon()).toHaveAttribute("src", `${CDN}/${path}`),
+    { timeout },
+  );
 }
 
 function setDark(dark: boolean) {
@@ -159,21 +160,40 @@ describe("BookmarkGrid", () => {
     expect(container.querySelector("span[aria-hidden='true']")).toBeNull();
   });
 
-  it("hides the icon until inspected, then uses light ink on dark", async () => {
+  it.each([
+    ["swaps a dark icon for light ink", DARK_PIXELS, "svg/github-light.svg"],
+    ["keeps a readable icon", BRIGHT_PIXELS, "svg/github.svg"],
+  ])("on dark, hides then %s", async (_name, pixels, path) => {
     setDark(true);
     serveGithubSvg();
+    vi.mocked(rasterizeSvg).mockResolvedValue(pixels);
     render(<BookmarkGrid fqdns={[github]} />);
     expect(queryIcon()).toBeNull();
-    await expectIcon("svg/github-light.svg");
+    await expectIcon(path);
   });
 
-  it("keeps a readable icon on a dark theme", async () => {
+  it("remembers a missing light variant when a tile remounts", async () => {
     setDark(true);
     serveGithubSvg();
-    vi.mocked(rasterizeSvg).mockResolvedValue(BRIGHT_PIXELS);
-    render(<BookmarkGrid fqdns={[github]} />);
-    expect(queryIcon()).toBeNull();
+    const { rerender } = render(<BookmarkGrid fqdns={[github]} />);
+    await expectIcon("svg/github-light.svg");
+    fireEvent.error(queryIcon()!);
     await expectIcon("svg/github.svg");
+    rerender(<BookmarkGrid fqdns={[]} />);
+    rerender(<BookmarkGrid fqdns={[github]} />);
+    expect(queryIcon()).toHaveAttribute("src", `${CDN}/svg/github.svg`);
+  });
+
+  it("does not inspect an icon again after a failure when a tile remounts", async () => {
+    setDark(true);
+    const onRequest = serveGithubSvg();
+    vi.mocked(rasterizeSvg).mockRejectedValue(new Error("no canvas"));
+    const { rerender } = render(<BookmarkGrid fqdns={[github]} />);
+    await expectIcon("svg/github.svg");
+    rerender(<BookmarkGrid fqdns={[]} />);
+    rerender(<BookmarkGrid fqdns={[github]} />);
+    expect(queryIcon()).toHaveAttribute("src", `${CDN}/svg/github.svg`);
+    expect(onRequest).toHaveBeenCalledTimes(1);
   });
 
   it("falls back from a missing light variant to svg, png, then generic", async () => {
@@ -214,10 +234,7 @@ describe("BookmarkGrid", () => {
       http.get(`${CDN}/svg/github.svg`, () => new Promise<never>(() => {})),
     );
     render(<BookmarkGrid fqdns={[github]} />);
-    await waitFor(
-      () => expect(queryIcon()).toHaveAttribute("src", `${CDN}/svg/github.svg`),
-      { timeout: 4_500 },
-    );
+    await expectIcon("svg/github.svg", 4_500);
   });
 
   it("follows theme changes without inspecting the icon again", async () => {

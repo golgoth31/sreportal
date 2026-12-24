@@ -149,17 +149,9 @@ export function bookmarkTitle(fqdn: Fqdn): string {
   return fqdn.name.split(".")[0] ?? fqdn.name;
 }
 
-/**
- * selfh.st icon URL for a slug. `light` selects the pale ink variant, which
- * does not exist for every icon: callers must handle a 404.
- */
-export function bookmarkIconUrl(
-  icon: string,
-  format: "svg" | "png",
-  ink?: "light",
-): string {
-  const slug = ink === "light" ? `${icon}-light` : icon;
-  return `${SELFHST_ICON_CDN}/${format}/${slug}.${format}`;
+/** selfh.st icon URL for a slug. */
+export function bookmarkIconUrl(icon: string, format: "svg" | "png"): string {
+  return `${SELFHST_ICON_CDN}/${format}/${icon}.${format}`;
 }
 
 /** WCAG 2.x minimum contrast for graphical objects. */

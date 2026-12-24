@@ -192,12 +192,6 @@ describe("bookmarks", () => {
       "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/grafana.svg",
     );
   });
-
-  it("builds the selfh.st light-ink URL used on dark backgrounds", () => {
-    expect(bookmarkIconUrl("github", "svg", "light")).toBe(
-      "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/github-light.svg",
-    );
-  });
 });
 
 describe("iconNeedsLightInk", () => {
