@@ -891,46 +891,39 @@ func main() {
 	}
 	webServer := webserver.New(webCfg, mgr.GetClient(), operatorConfig, corsOrigins)
 
-	// Start MCP servers if enabled
+	// Start MCP server if enabled
 	if enableMCP {
-		dnsMcpServer := mcp.NewDNSServer(fqdnStore, portalStore)
-		alertsMcpServer := mcp.NewAlertsServer(alertmanagerStore)
-		metricsMcpServer := mcp.NewMetricsServer(ctrlmetrics.Registry)
-		releasesMcpServer := mcp.NewReleasesServer(releaseStore)
-		netpolMcpServer := mcp.NewNetpolServer(flowGraphStore)
-		statusMcpServer := mcp.NewStatusServer(componentStore, maintenanceStore, incidentStore)
-		imageMcpServer := mcp.NewImageServer(imageStore)
-		scalerMcpServer := mcp.NewScalerServer(scalerStore, portalStore)
+		mcpServer := mcp.NewServer(mcp.Readers{
+			FQDN: fqdnStore, Portal: portalStore, Alerts: alertmanagerStore,
+			Metrics: ctrlmetrics.Registry, Releases: releaseStore, Flows: flowGraphStore,
+			Components: componentStore, Maintenances: maintenanceStore, Incidents: incidentStore,
+			Images: imageStore, Scalers: scalerStore,
+		})
 
 		switch mcpTransport {
 		case "stdio":
 			go func() {
-				setupLog.Info("starting MCP DNS server", "transport", "stdio")
-				if err := dnsMcpServer.ServeStdio(); err != nil {
-					setupLog.Error(err, "MCP DNS server failed, initiating shutdown")
+				setupLog.Info("starting unified MCP server", "transport", "stdio")
+				if err := mcpServer.ServeStdio(); err != nil {
+					setupLog.Error(err, "unified MCP server failed, initiating shutdown")
 					cancel()
 				}
 			}()
 		case "streamable-http":
-			setupLog.Info("mounting MCP servers on web server",
-				"dns", []string{"/mcp", "/mcp/dns"},
-				"alerts", "/mcp/alerts",
-				"metrics", "/mcp/metrics",
-				"releases", "/mcp/releases",
-				"netpol", "/mcp/netpol",
-				"status", "/mcp/status",
-				"image", "/mcp/image",
-				"scalers", "/mcp/scalers",
+			aliases := []string{
+				"/mcp/dns", "/mcp/alerts", "/mcp/metrics", "/mcp/releases",
+				"/mcp/netpol", "/mcp/status", "/mcp/image", "/mcp/scalers",
+			}
+			setupLog.Info("mounting unified MCP server",
+				"transport", "streamable-http",
+				"path", "/mcp",
+				"aliases", aliases,
 			)
-			webServer.MountHandler("/mcp", dnsMcpServer.Handler())
-			webServer.MountHandler("/mcp/dns", dnsMcpServer.Handler())
-			webServer.MountHandler("/mcp/alerts", alertsMcpServer.Handler())
-			webServer.MountHandler("/mcp/metrics", metricsMcpServer.Handler())
-			webServer.MountHandler("/mcp/releases", releasesMcpServer.Handler())
-			webServer.MountHandler("/mcp/netpol", netpolMcpServer.Handler())
-			webServer.MountHandler("/mcp/status", statusMcpServer.Handler())
-			webServer.MountHandler("/mcp/image", imageMcpServer.Handler())
-			webServer.MountHandler("/mcp/scalers", scalerMcpServer.Handler())
+			handler := mcpServer.Handler()
+			webServer.MountHandler("/mcp", handler)
+			for _, alias := range aliases {
+				webServer.MountHandler(alias, handler)
+			}
 		default:
 			setupLog.Error(nil, "unknown MCP transport", "transport", mcpTransport)
 			os.Exit(1)

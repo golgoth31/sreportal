@@ -13,10 +13,10 @@ A Kubernetes operator that discovers DNS records, tracks service status, monitor
 - **Network Flow Discovery** — Map service-to-service network flows via FlowObserver; query topology with AI tools
 - **Image Inventory** — Track container images across registries, detect available upgrades and runtime mutations
 - **Web Dashboard** — React-powered SPA with Links (FQDNs), Alerts, and Status pages; sidebar navigation; light/dark theme
-- **MCP Servers** — 7 built-in [Model Context Protocol](https://modelcontextprotocol.io/) endpoints for AI assistants
+- **MCP Server** — one built-in [Model Context Protocol](https://modelcontextprotocol.io/) server for AI assistants
 - **Connect API** — gRPC-compatible [Connect protocol](https://connectrpc.com) API for FQDNs, portals, and alerts
 - **Flexible Grouping** — Group FQDNs by annotation, label, namespace, or custom rules
-- **Single Container** — Controller, gRPC API, web UI, and MCP servers all run in one container
+- **Single Container** — Controller, gRPC API, web UI, and MCP server all run in one container
 
 ## Architecture
 
@@ -31,7 +31,7 @@ A Kubernetes operator that discovers DNS records, tracks service status, monitor
 │         │                 │               │          │
 │         └─────────┬───────┴───────┬───────┘          │
 │                   │               │                  │
-│            K8s API Server    MCP (/mcp, /mcp/*)      │
+│            K8s API Server    MCP (/mcp)              │
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -92,40 +92,32 @@ spec:
     - port: 80
 ```
 
-## MCP Servers
+## MCP Server
 
-SRE Portal exposes 7 MCP servers (Streamable HTTP) for AI assistant integration.
+SRE Portal exposes one MCP server named `sreportal` (Streamable HTTP) for AI assistant integration.
 
-MCP must be enabled with `--enable-mcp` (disabled by default). Transport: `streamable-http` (default) or `stdio`.
+MCP must be enabled with `--enable-mcp` (disabled by default). Transport: `streamable-http` (default) or `stdio`. Setup URL: `http://localhost:8090/mcp`. The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients.
 
-| Endpoint | Tools |
-|----------|-------|
-| `/mcp` or `/mcp/dns` | `search_fqdns`, `list_portals`, `get_fqdn_details` |
-| `/mcp/alerts` | `list_alerts` |
-| `/mcp/status` | `list_components`, `list_maintenances`, `list_incidents`, `get_platform_status` |
-| `/mcp/releases` | `list_releases` |
-| `/mcp/netpol` | `list_network_flows`, `get_service_flows` |
-| `/mcp/image` | `list_images`, `list_upgrades`, `list_mutations` |
-| `/mcp/metrics` | `list_metrics` |
+Alias paths serve the same server and the same catalog: `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, `/mcp/scalers`.
+
+Callable tools: `list_portals`, `search_fqdns`, `get_fqdn_details`, `list_alerts`, `list_metrics`, `list_releases`, `list_network_flows`, `get_service_flows`, `list_components`, `list_maintenances`, `list_incidents`, `get_platform_status`, `list_images`, `list_upgrades`, `list_mutations`, `image_summary`, `summary` (compatibility name for `image_summary`), `list_scalers`.
+
+List tools take `limit` (default 50, max 200) and `cursor`. Detail tools stay unpaged: `get_fqdn_details`, `get_service_flows`, `get_platform_status`. `list_network_flows` pages edges and returns the nodes those edges touch.
+
+Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{fqdn}`.
+
+Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional `portal` defaults to `main`.
 
 **Claude Code:**
 ```bash
 claude mcp add sreportal --transport http http://localhost:8090/mcp
-claude mcp add sreportal-alerts --transport http http://localhost:8090/mcp/alerts
-claude mcp add sreportal-status --transport http http://localhost:8090/mcp/status
-claude mcp add sreportal-netpol --transport http http://localhost:8090/mcp/netpol
-claude mcp add sreportal-image --transport http http://localhost:8090/mcp/image
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "sreportal": { "transport": "http", "url": "http://localhost:8090/mcp" },
-    "sreportal-alerts": { "transport": "http", "url": "http://localhost:8090/mcp/alerts" },
-    "sreportal-status": { "transport": "http", "url": "http://localhost:8090/mcp/status" },
-    "sreportal-netpol": { "transport": "http", "url": "http://localhost:8090/mcp/netpol" },
-    "sreportal-image": { "transport": "http", "url": "http://localhost:8090/mcp/image" }
+    "sreportal": { "type": "http", "url": "http://localhost:8090/mcp" }
   }
 }
 ```

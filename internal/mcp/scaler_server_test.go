@@ -69,11 +69,11 @@ func TestListScalersTool(t *testing.T) {
 		Kind:   kindK8s,
 		Name:   scalerOther,
 		Failed: []domainscaler.ResourceResult{{
-			Kind: kindDeployments, Namespace: "prod", Name: keyAPI, Detail: detailTimeout,
+			Kind: kindDeployments, Namespace: portalProd, Name: keyAPI, Detail: detailTimeout,
 		}},
 	}))
 
-	server := NewScalerServer(store, nil)
+	server := NewServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal:      portalMain,
 		keyFailingOnly: true,
@@ -114,7 +114,7 @@ func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
 		}},
 	}))
 
-	server := NewScalerServer(store, nil)
+	server := NewServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal:      portalMain,
 		keyFailingOnly: true,
@@ -145,7 +145,7 @@ func TestListScalersToolFlowCountsFromSteps(t *testing.T) {
 		}},
 	}))
 
-	server := NewScalerServer(store, nil)
+	server := NewServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal: portalMain,
 	}))
@@ -182,7 +182,7 @@ func TestListScalersToolDefaultsToMainAndShowsDetails(t *testing.T) {
 		LastSynced: next, Error: "kubecloudscaler CRDs are not installed",
 	}))
 
-	server := NewScalerServer(store, nil)
+	server := NewServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{}))
 	require.NoError(t, err)
 	require.False(t, isErrorResult(result))
@@ -211,7 +211,7 @@ func TestListScalersToolGatesOnFeature(t *testing.T) {
 	portals := portalstore.NewPortalStore()
 	require.NoError(t, portals.Replace(ctx, "ns/main", domainportal.PortalView{Name: portalMain, Main: true}))
 
-	server := NewScalerServer(store, portals)
+	server := NewServer(Readers{Scalers: store, Portal: portals})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyPortal: portalMain}))
 	require.NoError(t, err)
 	text := extractTextContent(result)
@@ -228,4 +228,9 @@ func TestListScalersToolGatesOnFeature(t *testing.T) {
 	result, err = server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyPortal: "unknown"}))
 	require.NoError(t, err)
 	require.Contains(t, extractTextContent(result), "No scalers found")
+
+	require.NoError(t, portals.Replace(ctx, "ns/production", domainportal.PortalView{Name: portalProduction}))
+	result, err = server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyPortal: portalProduction}))
+	require.NoError(t, err)
+	require.Equal(t, `The cloudScaler feature is disabled on portal "production".`, extractTextContent(result))
 }

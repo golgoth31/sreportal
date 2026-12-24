@@ -20,104 +20,58 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 
 	domaincomponent "github.com/golgoth31/sreportal/internal/domain/component"
 	domainincident "github.com/golgoth31/sreportal/internal/domain/incident"
 	domainmaint "github.com/golgoth31/sreportal/internal/domain/maintenance"
-	"github.com/golgoth31/sreportal/internal/log"
-	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
-// StatusServer wraps the MCP server for status page data.
-// Mount at /mcp/status for Streamable HTTP.
-type StatusServer struct {
-	mcpServer         *server.MCPServer
-	componentReader   domaincomponent.ComponentReader
-	maintenanceReader domainmaint.MaintenanceReader
-	incidentReader    domainincident.IncidentReader
-}
+const (
+	statusOperational = "operational"
+	statusUnknown     = "unknown"
+)
 
-// NewStatusServer creates a new MCP server instance for status page.
-func NewStatusServer(
-	componentReader domaincomponent.ComponentReader,
-	maintenanceReader domainmaint.MaintenanceReader,
-	incidentReader domainincident.IncidentReader,
-) *StatusServer {
-	s := &StatusServer{
-		componentReader:   componentReader,
-		maintenanceReader: maintenanceReader,
-		incidentReader:    incidentReader,
-	}
-
-	hooks := &server.Hooks{}
-	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-status")
-		logger.Info("client session registered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("status").Inc()
-	})
-	hooks.AddOnUnregisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-status")
-		logger.Info("client session unregistered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("status").Dec()
-	})
-	hooks.AddAfterInitialize(func(ctx context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
-		logger := log.FromContext(ctx).WithName("mcp-status")
-		logger.Info("client initialized",
-			"clientName", message.Params.ClientInfo.Name,
-			"clientVersion", message.Params.ClientInfo.Version,
-			"protocolVersion", message.Params.ProtocolVersion,
-		)
-	})
-
-	s.mcpServer = server.NewMCPServer(
-		"sreportal-status",
-		"1.0.0",
-		server.WithToolCapabilities(true),
-		server.WithHooks(hooks),
-	)
-
-	s.registerTools()
-
-	return s
-}
-
-func (s *StatusServer) registerTools() {
+func (s *Server) registerStatusTools() {
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_components",
-			mcp.WithDescription("List platform components with their operational status from the SRE Portal status page."),
+		readOnlyTool("list_components", "List components",
+			"List platform components with their operational status from the SRE Portal status page.",
 			mcp.WithString("portal", mcp.Description("Filter by portal name (portalRef)")),
 			mcp.WithString("group", mcp.Description("Filter by component group name")),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("status", "list_components", s.handleListComponents),
+		withToolMetrics("list_components", s.handleListComponents),
 	)
 
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_maintenances",
-			mcp.WithDescription("List scheduled maintenance windows from the SRE Portal status page."),
+		readOnlyTool("list_maintenances", "List maintenances",
+			"List scheduled maintenance windows from the SRE Portal status page.",
 			mcp.WithString("portal", mcp.Description("Filter by portal name (portalRef)")),
 			mcp.WithString("phase", mcp.Description("Filter by phase: upcoming, in_progress, or completed")),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("status", "list_maintenances", s.handleListMaintenances),
+		withToolMetrics("list_maintenances", s.handleListMaintenances),
 	)
 
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_incidents",
-			mcp.WithDescription("List declared incidents from the SRE Portal status page."),
+		readOnlyTool("list_incidents", "List incidents",
+			"List declared incidents from the SRE Portal status page.",
 			mcp.WithString("portal", mcp.Description("Filter by portal name (portalRef)")),
 			mcp.WithString("phase", mcp.Description("Filter by phase: investigating, identified, monitoring, or resolved")),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("status", "list_incidents", s.handleListIncidents),
+		withToolMetrics("list_incidents", s.handleListIncidents),
 	)
 
 	s.mcpServer.AddTool(
-		mcp.NewTool("get_platform_status",
-			mcp.WithDescription("Get the overall platform status (aggregated from all components) for a portal."),
+		readOnlyTool("get_platform_status", "Get platform status",
+			"Get the overall platform status (aggregated from all components) for a portal.",
 			mcp.WithString("portal", mcp.Description("Portal name to check (defaults to all portals)")),
 		),
-		withToolMetrics("status", "get_platform_status", s.handleGetPlatformStatus),
+		withToolMetrics("get_platform_status", s.handleGetPlatformStatus),
 	)
 }
 
@@ -177,10 +131,20 @@ type IncidentResult struct {
 	DurationMinutes int                    `json:"duration_minutes,omitempty"`
 }
 
-func (s *StatusServer) handleListComponents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListComponents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	portal := request.GetString("portal", "")
+	group := request.GetString("group", "")
+	limit, offset, fingerprint, err := resolveListPage(request, "list_components", map[string]string{
+		argPortal: portal,
+		"group":   group,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	opts := domaincomponent.ListOptions{
-		PortalRef: request.GetString("portal", ""),
-		Group:     request.GetString("group", ""),
+		PortalRef: portal,
+		Group:     group,
 	}
 
 	views, err := s.componentReader.List(ctx, opts)
@@ -217,18 +181,31 @@ func (s *StatusServer) handleListComponents(ctx context.Context, request mcp.Cal
 		results = append(results, cr)
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	sortComponentResults(results)
+	page := applyListPage(results, limit, offset, fingerprint)
+
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d component(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d component(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }
 
-func (s *StatusServer) handleListMaintenances(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	portal := request.GetString("portal", "")
+	phase := request.GetString("phase", "")
+	limit, offset, fingerprint, err := resolveListPage(request, "list_maintenances", map[string]string{
+		argPortal: portal,
+		"phase":   phase,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	opts := domainmaint.ListOptions{
-		PortalRef: request.GetString("portal", ""),
-		Phase:     domainmaint.MaintenancePhase(request.GetString("phase", "")),
+		PortalRef: portal,
+		Phase:     domainmaint.MaintenancePhase(phase),
 	}
 
 	views, err := s.maintenanceReader.List(ctx, opts)
@@ -255,18 +232,31 @@ func (s *StatusServer) handleListMaintenances(ctx context.Context, request mcp.C
 		})
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	sortMaintenanceResults(results)
+	page := applyListPage(results, limit, offset, fingerprint)
+
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d maintenance(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d maintenance(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }
 
-func (s *StatusServer) handleListIncidents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	portal := request.GetString("portal", "")
+	phase := request.GetString("phase", "")
+	limit, offset, fingerprint, err := resolveListPage(request, "list_incidents", map[string]string{
+		argPortal: portal,
+		"phase":   phase,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	opts := domainincident.ListOptions{
-		PortalRef: request.GetString("portal", ""),
-		Phase:     domainincident.IncidentPhase(request.GetString("phase", "")),
+		PortalRef: portal,
+		Phase:     domainincident.IncidentPhase(phase),
 	}
 
 	views, err := s.incidentReader.List(ctx, opts)
@@ -310,15 +300,18 @@ func (s *StatusServer) handleListIncidents(ctx context.Context, request mcp.Call
 		})
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	sortIncidentResults(results)
+	page := applyListPage(results, limit, offset, fingerprint)
+
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d incident(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d incident(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }
 
-func (s *StatusServer) handleGetPlatformStatus(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleGetPlatformStatus(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 
 	views, err := s.componentReader.List(ctx, domaincomponent.ListOptions{PortalRef: portal})
@@ -330,36 +323,13 @@ func (s *StatusServer) handleGetPlatformStatus(ctx context.Context, request mcp.
 		return mcp.NewToolResultText("No components found. Platform status unknown."), nil
 	}
 
-	statusCounts := make(map[string]int)
-	for _, v := range views {
-		status := string(v.ComputedStatus)
-		if status == "" {
-			status = string(v.DeclaredStatus)
-		}
-		statusCounts[status]++
-	}
-
 	type statusSummary struct {
 		TotalComponents int            `json:"total_components"`
 		StatusCounts    map[string]int `json:"status_counts"`
 		GlobalStatus    string         `json:"global_status"`
 	}
 
-	global := "operational"
-	severityOrder := map[string]int{
-		"major_outage":   6,
-		"partial_outage": 5,
-		"degraded":       4,
-		"maintenance":    3,
-		"unknown":        2,
-		"operational":    1,
-	}
-	for status := range statusCounts {
-		if severityOrder[status] > severityOrder[global] {
-			global = status
-		}
-	}
-
+	statusCounts, global := summarizeComponentStatus(views, false)
 	summary := statusSummary{
 		TotalComponents: len(views),
 		StatusCounts:    statusCounts,
@@ -372,9 +342,4 @@ func (s *StatusServer) handleGetPlatformStatus(ctx context.Context, request mcp.
 	}
 
 	return mcp.NewToolResultText(string(jsonBytes)), nil
-}
-
-// Handler returns an http.Handler for the MCP Streamable HTTP transport.
-func (s *StatusServer) Handler() http.Handler {
-	return server.NewStreamableHTTPServer(s.mcpServer)
 }

@@ -20,65 +20,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
+	"sort"
 	"strings"
 
 	domainalertmanager "github.com/golgoth31/sreportal/internal/domain/alertmanagerreadmodel"
-	"github.com/golgoth31/sreportal/internal/log"
-	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
-// AlertsServer wraps the MCP server for Alertmanager alerts.
-// Mount at /mcp/alerts for Streamable HTTP.
-type AlertsServer struct {
-	mcpServer *server.MCPServer
-	reader    domainalertmanager.AlertmanagerReader
-}
-
-// NewAlertsServer creates a new MCP server instance for alerts.
-func NewAlertsServer(reader domainalertmanager.AlertmanagerReader) *AlertsServer {
-	s := &AlertsServer{reader: reader}
-
-	hooks := &server.Hooks{}
-	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-alerts")
-		logger.Info("client session registered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("alerts").Inc()
-	})
-	hooks.AddOnUnregisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-alerts")
-		logger.Info("client session unregistered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("alerts").Dec()
-	})
-	hooks.AddAfterInitialize(func(ctx context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
-		logger := log.FromContext(ctx).WithName("mcp-alerts")
-		logger.Info("client initialized",
-			"clientName", message.Params.ClientInfo.Name,
-			"clientVersion", message.Params.ClientInfo.Version,
-			"protocolVersion", message.Params.ProtocolVersion,
-		)
-	})
-
-	s.mcpServer = server.NewMCPServer(
-		"sreportal-alerts",
-		"1.0.0",
-		server.WithToolCapabilities(true),
-		server.WithHooks(hooks),
-	)
-
-	s.registerAlertTools()
-
-	return s
-}
-
 // registerAlertTools registers alert-related MCP tools.
-func (s *AlertsServer) registerAlertTools() {
+func (s *Server) registerAlertTools() {
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_alerts",
-			mcp.WithDescription("List active alerts from Alertmanager resources in the SRE Portal. "+
-				"Returns Alertmanager resources with their active alerts and labels."),
+		readOnlyTool("list_alerts", "List alerts",
+			"List active alerts from Alertmanager resources in the SRE Portal. "+
+				"Returns Alertmanager resources with their active alerts and labels.",
 			mcp.WithString("portal",
 				mcp.Description("Filter by portal name (portalRef)"),
 			),
@@ -91,8 +45,10 @@ func (s *AlertsServer) registerAlertTools() {
 			mcp.WithString("state",
 				mcp.Description("Filter by alert state: active, suppressed, or unprocessed"),
 			),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("alerts", "list_alerts", s.handleListAlerts),
+		withToolMetrics("list_alerts", s.handleListAlerts),
 	)
 }
 
@@ -145,18 +101,28 @@ type AlertmanagerResult struct {
 const timeFormat = "2006-01-02T15:04:05Z07:00"
 
 // handleListAlerts handles the list_alerts tool call.
-func (s *AlertsServer) handleListAlerts(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListAlerts(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	namespace := request.GetString("namespace", "")
 	search := request.GetString("search", "")
 	stateFilter := request.GetString("state", "")
+
+	limit, offset, fingerprint, err := resolveListPage(request, "list_alerts", map[string]string{
+		argPortal:    portal,
+		argNamespace: namespace,
+		argSearch:    search,
+		"state":      stateFilter,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 
 	filters := domainalertmanager.AlertmanagerFilters{
 		Portal:    portal,
 		Namespace: namespace,
 	}
 
-	views, err := s.reader.List(ctx, filters)
+	views, err := s.alertReader.List(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list Alertmanager resources: %v", err)), nil
 	}
@@ -246,12 +212,20 @@ func (s *AlertsServer) handleListAlerts(ctx context.Context, request mcp.CallToo
 		return mcp.NewToolResultText("No Alertmanager resources or alerts found matching the criteria."), nil
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].Namespace != results[j].Namespace {
+			return results[i].Namespace < results[j].Namespace
+		}
+		return results[i].Name < results[j].Name
+	})
+	page := applyListPage(results, limit, offset, fingerprint)
+
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d Alertmanager resource(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d Alertmanager resource(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }
 
 func matchesAlertSearch(a domainalertmanager.AlertView, searchLower string) bool {
@@ -266,10 +240,4 @@ func matchesAlertSearch(a domainalertmanager.AlertView, searchLower string) bool
 		}
 	}
 	return false
-}
-
-// Handler returns an http.Handler for the MCP Streamable HTTP transport.
-// Mount at /mcp/alerts.
-func (s *AlertsServer) Handler() http.Handler {
-	return server.NewStreamableHTTPServer(s.mcpServer)
 }

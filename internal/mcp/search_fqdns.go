@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 
 	"github.com/mark3labs/mcp-go/mcp"
 
@@ -51,11 +52,23 @@ type BookmarkResult struct {
 }
 
 // handleSearchFQDNs handles the search_fqdns tool call
-func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	query := request.GetString("query", "")
 	source := request.GetString("source", "")
 	portal := request.GetString("portal", "")
 	namespace := request.GetString("namespace", "")
+	group := request.GetString("group", "")
+
+	limit, offset, fingerprint, err := resolveListPage(request, "search_fqdns", map[string]string{
+		"query":      query,
+		"source":     source,
+		"group":      group,
+		argPortal:    portal,
+		argNamespace: namespace,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 
 	filters := domaindns.FQDNFilters{
 		Search:    query,
@@ -70,8 +83,6 @@ func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolR
 	}
 
 	// Apply group filter (not part of FQDNFilters since it's MCP-specific post-filter)
-	group := request.GetString("group", "")
-
 	var results []FQDNResult
 	seen := make(map[string]bool)
 
@@ -118,10 +129,13 @@ func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultText("No FQDNs found matching the search criteria."), nil
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	sort.Slice(results, func(i, j int) bool { return results[i].Name < results[j].Name })
+	page := applyListPage(results, limit, offset, fingerprint)
+
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d FQDN(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d FQDN(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }

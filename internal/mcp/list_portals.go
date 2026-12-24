@@ -47,7 +47,12 @@ type PortalResult struct {
 }
 
 // handleListPortals handles the list_portals tool call
-func (s *DNSServer) handleListPortals(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListPortals(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	limit, offset, fingerprint, err := resolveListPage(request, "list_portals", map[string]string{})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	views, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list portals: %v", err)), nil
@@ -79,10 +84,13 @@ func (s *DNSServer) handleListPortals(ctx context.Context, request mcp.CallToolR
 		results = append(results, result)
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
+	sortPortalResults(results)
+	page := applyListPage(results, limit, offset, fingerprint)
+
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d portal(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d portal(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }

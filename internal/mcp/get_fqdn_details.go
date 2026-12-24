@@ -44,7 +44,7 @@ type FQDNDetails struct {
 }
 
 // handleGetFQDNDetails handles the get_fqdn_details tool call
-func (s *DNSServer) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	fqdn, err := request.RequireString("fqdn")
 	if err != nil {
 		return mcp.NewToolResultError("fqdn parameter is required"), nil

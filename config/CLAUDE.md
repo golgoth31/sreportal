@@ -59,12 +59,14 @@ controller-runtime Prometheus registry. Served on `/metrics` (bind address: `--m
 
 #### MCP server metrics (`sreportal_mcp_*`)
 
+The `server` label is `sreportal`. Tool-call counters stay labeled by tool name. The session gauge counts legacy MCP sessions only.
+
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `sreportal_mcp_tool_calls_total` | Counter | `server`, `tool` | MCP tool invocations |
-| `sreportal_mcp_tool_call_duration_seconds` | Histogram | `server`, `tool` | MCP tool call latency |
-| `sreportal_mcp_tool_call_errors_total` | Counter | `server`, `tool` | MCP tool call errors |
-| `sreportal_mcp_sessions_active` | Gauge | `server` | Active MCP sessions (dns / alerts) |
+| `sreportal_mcp_tool_calls_total` | Counter | `server`, `tool` | MCP tool invocations (`server` is `sreportal`) |
+| `sreportal_mcp_tool_call_duration_seconds` | Histogram | `server`, `tool` | MCP tool call latency (`server` is `sreportal`) |
+| `sreportal_mcp_tool_call_errors_total` | Counter | `server`, `tool` | MCP tool call errors (`server` is `sreportal`) |
+| `sreportal_mcp_sessions_active` | Gauge | `server` | Active legacy MCP sessions (`server` is `sreportal`) |
 
 ### Grafana Dashboard
 

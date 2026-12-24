@@ -19,34 +19,36 @@ func TestSearchFQDNs_IncludesBookmark(t *testing.T) {
 			Name: "grafana.example.com", Source: domaindns.SourceExternalDNS,
 			Groups: []string{"Observability"}, RecordType: "A",
 			Targets: []string{"10.0.0.1"}, LastSeen: time.Now(),
-			Portals: []string{"main"}, Namespace: "default",
+			Portals: []string{portalMain}, Namespace: nsDefault,
 			Bookmark: &domaindns.Bookmark{Scheme: "https", Path: "/", Icon: "grafana"},
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	server := NewDNSServer(store, emptyPortalStore())
+	server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 	result, err := server.handleSearchFQDNs(ctx, newCallToolRequest("search_fqdns", map[string]any{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := extractTextContent(result)
-	jsonStart := strings.Index(text, "[")
+	jsonStart := strings.Index(text, "{")
 	if jsonStart < 0 {
 		t.Fatalf("no JSON in %q", text)
 	}
-	var results []FQDNResult
-	if err := json.Unmarshal([]byte(text[jsonStart:]), &results); err != nil {
+	var page struct {
+		Items []FQDNResult `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(text[jsonStart:]), &page); err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("results = %d, want 1", len(results))
+	if len(page.Items) != 1 {
+		t.Fatalf("results = %d, want 1", len(page.Items))
 	}
-	if results[0].Bookmark == nil || results[0].Bookmark.Icon != "grafana" {
-		t.Fatalf("bookmark = %+v", results[0].Bookmark)
+	if page.Items[0].Bookmark == nil || page.Items[0].Bookmark.Icon != "grafana" {
+		t.Fatalf("bookmark = %+v", page.Items[0].Bookmark)
 	}
-	if results[0].Bookmark.URL != "https://grafana.example.com/" {
-		t.Fatalf("url = %q", results[0].Bookmark.URL)
+	if page.Items[0].Bookmark.URL != "https://grafana.example.com/" {
+		t.Fatalf("url = %q", page.Items[0].Bookmark.URL)
 	}
 }

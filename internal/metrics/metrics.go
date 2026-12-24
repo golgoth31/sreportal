@@ -525,13 +525,13 @@ var (
 		[]string{labelServer, labelTool},
 	)
 
-	// MCPSessionsActive tracks the number of active MCP sessions per server.
+	// MCPSessionsActive tracks the number of active legacy MCP sessions.
 	MCPSessionsActive = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
 			Subsystem: subsystemMCP,
 			Name:      "sessions_active",
-			Help:      "Number of active MCP sessions per server.",
+			Help:      "Number of active legacy MCP sessions.",
 		},
 		[]string{labelServer},
 	)

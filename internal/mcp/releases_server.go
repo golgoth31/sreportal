@@ -20,59 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"time"
 
 	portalctrl "github.com/golgoth31/sreportal/internal/controller/portal/chain"
-	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
-	"github.com/golgoth31/sreportal/internal/log"
-	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
-
-// ReleasesServer wraps the MCP server for release tracking.
-// Mount at /mcp/releases for Streamable HTTP.
-type ReleasesServer struct {
-	mcpServer *server.MCPServer
-	reader    domainrelease.ReleaseReader
-}
-
-// NewReleasesServer creates a new MCP server instance for releases.
-func NewReleasesServer(reader domainrelease.ReleaseReader) *ReleasesServer {
-	s := &ReleasesServer{reader: reader}
-
-	hooks := &server.Hooks{}
-	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-releases")
-		logger.Info("client session registered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("releases").Inc()
-	})
-	hooks.AddOnUnregisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-releases")
-		logger.Info("client session unregistered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("releases").Dec()
-	})
-	hooks.AddAfterInitialize(func(ctx context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
-		logger := log.FromContext(ctx).WithName("mcp-releases")
-		logger.Info("client initialized",
-			"clientName", message.Params.ClientInfo.Name,
-			"clientVersion", message.Params.ClientInfo.Version,
-			"protocolVersion", message.Params.ProtocolVersion,
-		)
-	})
-
-	s.mcpServer = server.NewMCPServer(
-		"sreportal-releases",
-		"1.0.0",
-		server.WithToolCapabilities(true),
-		server.WithHooks(hooks),
-	)
-
-	s.registerTools()
-
-	return s
-}
 
 // ReleaseEntryResult represents a release entry in MCP responses.
 type ReleaseEntryResult struct {
@@ -88,37 +40,48 @@ type ReleaseEntryResult struct {
 // ListReleasesResult represents the list_releases response.
 type ListReleasesResult struct {
 	Day         string               `json:"day"`
-	Entries     []ReleaseEntryResult `json:"entries"`
+	Items       []ReleaseEntryResult `json:"items"`
 	PreviousDay string               `json:"previous_day,omitempty"`
 	NextDay     string               `json:"next_day,omitempty"`
+	Total       int                  `json:"total"`
+	Count       int                  `json:"count"`
+	HasMore     bool                 `json:"has_more"`
+	NextCursor  string               `json:"next_cursor,omitempty"`
 }
 
-func (s *ReleasesServer) registerTools() {
+func (s *Server) registerReleasesTools() {
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_releases",
-			mcp.WithDescription("List release entries from the SRE Portal release tracker. "+
-				"Returns entries for a specific day with navigation to adjacent days."),
+		readOnlyTool("list_releases", "List releases",
+			"List release entries from the SRE Portal release tracker. "+
+				"Returns entries for a specific day with navigation to adjacent days.",
 			mcp.WithString("day",
 				mcp.Description("Day to list releases for (YYYY-MM-DD format, defaults to latest)"),
 			),
 			mcp.WithString("portal",
 				mcp.Description("Portal metadata.name (defaults to main)"),
 			),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("releases", "list_releases", s.handleListReleases),
+		withToolMetrics("list_releases", s.handleListReleases),
 	)
 }
 
-func (s *ReleasesServer) handleListReleases(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	day := request.GetString("day", "")
 	portal := request.GetString("portal", "")
 	if portal == "" {
 		portal = portalctrl.MainPortalName
 	}
 
+	limit, _, err := parseListPage(request)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	// If no day specified, use the latest
 	if day == "" {
-		days, err := s.reader.ListDays(ctx, portal)
+		days, err := s.releaseReader.ListDays(ctx, portal)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("failed to list days: %v", err)), nil
 		}
@@ -128,13 +91,22 @@ func (s *ReleasesServer) handleListReleases(ctx context.Context, request mcp.Cal
 		day = days[len(days)-1]
 	}
 
-	entries, err := s.reader.ListEntries(ctx, day, portal)
+	_, offset, fingerprint, err := resolveListPage(request, "list_releases", map[string]string{
+		argPortal: portal,
+		"day":     day,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
+	entries, err := s.releaseReader.ListEntries(ctx, day, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list releases for day %s: %v", day, err)), nil
 	}
+	sortReleaseEntries(entries)
 
 	// Get day navigation
-	days, err := s.reader.ListDays(ctx, portal)
+	days, err := s.releaseReader.ListDays(ctx, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list days: %v", err)), nil
 	}
@@ -165,11 +137,16 @@ func (s *ReleasesServer) handleListReleases(ctx context.Context, request mcp.Cal
 		})
 	}
 
+	page := applyListPage(results, limit, offset, fingerprint)
 	resp := ListReleasesResult{
 		Day:         day,
-		Entries:     results,
+		Items:       page.Items,
 		PreviousDay: prevDay,
 		NextDay:     nextDay,
+		Total:       page.Total,
+		Count:       page.Count,
+		HasMore:     page.HasMore,
+		NextCursor:  page.NextCursor,
 	}
 
 	jsonBytes, err := json.MarshalIndent(resp, "", "  ")
@@ -177,11 +154,5 @@ func (s *ReleasesServer) handleListReleases(ctx context.Context, request mcp.Cal
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Releases for %s (%d entries):\n\n%s", day, len(results), string(jsonBytes))), nil
-}
-
-// Handler returns an http.Handler for the MCP Streamable HTTP transport.
-// Mount at /mcp/releases.
-func (s *ReleasesServer) Handler() http.Handler {
-	return server.NewStreamableHTTPServer(s.mcpServer)
+	return mcp.NewToolResultText(fmt.Sprintf("Releases for %s (%d entries):\n\n%s", day, page.Count, string(jsonBytes))), nil
 }

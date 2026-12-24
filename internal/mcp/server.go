@@ -21,42 +21,107 @@ import (
 	"net/http"
 	"time"
 
+	domainalertmanager "github.com/golgoth31/sreportal/internal/domain/alertmanagerreadmodel"
+	domaincomponent "github.com/golgoth31/sreportal/internal/domain/component"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
+	domainimage "github.com/golgoth31/sreportal/internal/domain/image"
+	domainincident "github.com/golgoth31/sreportal/internal/domain/incident"
+	domainmaint "github.com/golgoth31/sreportal/internal/domain/maintenance"
+	domainnetpol "github.com/golgoth31/sreportal/internal/domain/netpol"
 	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
+	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
+	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
 	"github.com/golgoth31/sreportal/internal/log"
 	"github.com/golgoth31/sreportal/internal/metrics"
+	"github.com/golgoth31/sreportal/internal/version"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
-// DNSServer wraps the MCP server with SRE Portal DNS/portal functionality.
-// Mount at /mcp/dns for Streamable HTTP.
-type DNSServer struct {
-	mcpServer    *server.MCPServer
-	fqdnReader   domaindns.FQDNReader
-	portalReader domainportal.PortalReader
+// Server is the unified SRE Portal MCP server.
+type Server struct {
+	mcpServer         *server.MCPServer
+	fqdnReader        domaindns.FQDNReader
+	portalReader      domainportal.PortalReader
+	alertReader       domainalertmanager.AlertmanagerReader
+	metricsGatherer   prometheus.Gatherer
+	releaseReader     domainrelease.ReleaseReader
+	flowReader        domainnetpol.FlowGraphReader
+	componentReader   domaincomponent.ComponentReader
+	maintenanceReader domainmaint.MaintenanceReader
+	incidentReader    domainincident.IncidentReader
+	imageReader       domainimage.ImageReader
+	scalerReader      domainscaler.Reader
 }
 
-// NewDNSServer creates a new MCP server instance for DNS and portals.
-func NewDNSServer(fqdnReader domaindns.FQDNReader, portalReader domainportal.PortalReader) *DNSServer {
-	s := &DNSServer{
-		fqdnReader:   fqdnReader,
-		portalReader: portalReader,
+// Readers holds the read stores used by MCP tools.
+type Readers struct {
+	FQDN         domaindns.FQDNReader
+	Portal       domainportal.PortalReader
+	Alerts       domainalertmanager.AlertmanagerReader
+	Metrics      prometheus.Gatherer
+	Releases     domainrelease.ReleaseReader
+	Flows        domainnetpol.FlowGraphReader
+	Components   domaincomponent.ComponentReader
+	Maintenances domainmaint.MaintenanceReader
+	Incidents    domainincident.IncidentReader
+	Images       domainimage.ImageReader
+	Scalers      domainscaler.Reader
+}
+
+const (
+	mcpMetricsServer = "sreportal"
+	argPortal        = "portal"
+	argNamespace     = "namespace"
+	argSearch        = "search"
+)
+
+const serverInstructions = "Call list_portals when the portal name is unknown. Several tools treat an empty portal as every portal; list_releases and list_scalers default to main. Prefer the filtered list tool for the domain, then get_fqdn_details, get_service_flows, or get_platform_status for one object. List tools return at most 50 items unless limit is set, and at most 200; follow next_cursor while has_more is true. Read sreportal://portal/{portal}/status when a portal snapshot is enough. list_scalers returns no rows when cloudScaler is disabled on that portal. All tools are read-only."
+
+func readOnlyTool(name, title, description string, opts ...mcp.ToolOption) mcp.Tool {
+	toolOpts := make([]mcp.ToolOption, 0, 6+len(opts))
+	toolOpts = append(toolOpts,
+		mcp.WithDescription(description),
+		mcp.WithTitleAnnotation(title),
+		mcp.WithReadOnlyHintAnnotation(true),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(false),
+	)
+	toolOpts = append(toolOpts, opts...)
+	return mcp.NewTool(name, toolOpts...)
+}
+
+// NewServer creates the unified MCP server.
+func NewServer(r Readers) *Server {
+	s := &Server{
+		fqdnReader:        r.FQDN,
+		portalReader:      r.Portal,
+		alertReader:       r.Alerts,
+		metricsGatherer:   r.Metrics,
+		releaseReader:     r.Releases,
+		flowReader:        r.Flows,
+		componentReader:   r.Components,
+		maintenanceReader: r.Maintenances,
+		incidentReader:    r.Incidents,
+		imageReader:       r.Images,
+		scalerReader:      r.Scalers,
 	}
 
 	hooks := &server.Hooks{}
 	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-dns")
+		logger := log.FromContext(ctx).WithName("mcp")
 		logger.Info("client session registered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("dns").Inc()
+		metrics.MCPSessionsActive.WithLabelValues("sreportal").Inc()
 	})
 	hooks.AddOnUnregisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-dns")
+		logger := log.FromContext(ctx).WithName("mcp")
 		logger.Info("client session unregistered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("dns").Dec()
+		metrics.MCPSessionsActive.WithLabelValues("sreportal").Dec()
 	})
 	hooks.AddAfterInitialize(func(ctx context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
-		logger := log.FromContext(ctx).WithName("mcp-dns")
+		logger := log.FromContext(ctx).WithName("mcp")
 		logger.Info("client initialized",
 			"clientName", message.Params.ClientInfo.Name,
 			"clientVersion", message.Params.ClientInfo.Version,
@@ -65,24 +130,35 @@ func NewDNSServer(fqdnReader domaindns.FQDNReader, portalReader domainportal.Por
 	})
 
 	s.mcpServer = server.NewMCPServer(
-		"sreportal-dns",
-		"1.0.0",
+		"sreportal",
+		version.Version(),
 		server.WithToolCapabilities(true),
+		server.WithResourceCapabilities(false, false),
+		server.WithPromptCapabilities(false),
+		server.WithInstructions(serverInstructions),
+		server.WithPaginationLimit(50),
 		server.WithHooks(hooks),
 	)
 
 	s.registerDNSTools()
+	s.registerAlertTools()
+	s.registerMetricsTools()
+	s.registerReleasesTools()
+	s.registerNetpolTools()
+	s.registerStatusTools()
+	s.registerImageTools()
+	s.registerScalerTools()
+	s.registerResources()
+	s.registerPrompts()
 
 	return s
 }
 
-// registerDNSTools registers DNS and portal MCP tools.
-func (s *DNSServer) registerDNSTools() {
-	// Register search_fqdns tool
+func (s *Server) registerDNSTools() {
 	s.mcpServer.AddTool(
-		mcp.NewTool("search_fqdns",
-			mcp.WithDescription("Search for FQDNs (Fully Qualified Domain Names) in the SRE Portal. "+
-				"Returns a list of DNS entries matching the search criteria."),
+		readOnlyTool("search_fqdns", "Search FQDNs",
+			"Search for FQDNs (Fully Qualified Domain Names) in the SRE Portal. "+
+				"Returns a list of DNS entries matching the search criteria.",
 			mcp.WithString("query",
 				mcp.Description("Search query to filter FQDNs by name (substring match)"),
 			),
@@ -98,45 +174,46 @@ func (s *DNSServer) registerDNSTools() {
 			mcp.WithString("namespace",
 				mcp.Description("Filter by Kubernetes namespace"),
 			),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("dns", "search_fqdns", s.handleSearchFQDNs),
+		withToolMetrics("search_fqdns", s.handleSearchFQDNs),
 	)
 
-	// Register list_portals tool
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_portals",
-			mcp.WithDescription("List all available portals in the SRE Portal. "+
+		readOnlyTool("list_portals", "List portals",
+			"List all available portals in the SRE Portal. "+
 				"Portals are entry points that group DNS entries together. "+
-				"For remote portals, includes remoteSync (lastSyncTime, lastSyncError, remoteTitle, fqdnCount) when status is available."),
+				"For remote portals, includes remoteSync (lastSyncTime, lastSyncError, remoteTitle, fqdnCount) when status is available.",
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("dns", "list_portals", s.handleListPortals),
+		withToolMetrics("list_portals", s.handleListPortals),
 	)
 
-	// Register get_fqdn_details tool
 	s.mcpServer.AddTool(
-		mcp.NewTool("get_fqdn_details",
-			mcp.WithDescription("Get detailed information about a specific FQDN. "+
-				"Returns the full DNS record details including targets, record type, and metadata."),
+		readOnlyTool("get_fqdn_details", "Get FQDN details",
+			"Get detailed information about a specific FQDN. "+
+				"Returns the full DNS record details including targets, record type, and metadata.",
 			mcp.WithString("fqdn",
 				mcp.Required(),
 				mcp.Description("The exact FQDN to look up (e.g., 'api.example.com')"),
 			),
 		),
-		withToolMetrics("dns", "get_fqdn_details", s.handleGetFQDNDetails),
+		withToolMetrics("get_fqdn_details", s.handleGetFQDNDetails),
 	)
 }
 
-// withToolMetrics wraps an MCP tool handler with Prometheus instrumentation.
-func withToolMetrics(serverName, toolName string, handler server.ToolHandlerFunc) server.ToolHandlerFunc {
+func withToolMetrics(toolName string, handler server.ToolHandlerFunc) server.ToolHandlerFunc {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		start := time.Now()
-		metrics.MCPToolCallsTotal.WithLabelValues(serverName, toolName).Inc()
+		metrics.MCPToolCallsTotal.WithLabelValues(mcpMetricsServer, toolName).Inc()
 
 		result, err := handler(ctx, request)
 
-		metrics.MCPToolCallDuration.WithLabelValues(serverName, toolName).Observe(time.Since(start).Seconds())
+		metrics.MCPToolCallDuration.WithLabelValues(mcpMetricsServer, toolName).Observe(time.Since(start).Seconds())
 		if err != nil || (result != nil && result.IsError) {
-			metrics.MCPToolCallErrorsTotal.WithLabelValues(serverName, toolName).Inc()
+			metrics.MCPToolCallErrorsTotal.WithLabelValues(mcpMetricsServer, toolName).Inc()
 		}
 
 		return result, err
@@ -144,12 +221,11 @@ func withToolMetrics(serverName, toolName string, handler server.ToolHandlerFunc
 }
 
 // ServeStdio starts the MCP server using stdio transport.
-func (s *DNSServer) ServeStdio() error {
+func (s *Server) ServeStdio() error {
 	return server.ServeStdio(s.mcpServer)
 }
 
 // Handler returns an http.Handler for the MCP Streamable HTTP transport.
-// Mount at /mcp/dns.
-func (s *DNSServer) Handler() http.Handler {
+func (s *Server) Handler() http.Handler {
 	return server.NewStreamableHTTPServer(s.mcpServer)
 }

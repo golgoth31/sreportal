@@ -86,14 +86,14 @@ The `handler` label uses low-cardinality values: `connect` (gRPC/Connect API), `
 
 ### MCP Server Metrics
 
-Track MCP tool usage and session activity.
+Track MCP tool usage and legacy session activity. The `server` label is `sreportal`. Tool-call counters stay labeled by tool name.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `sreportal_mcp_tool_calls_total` | Counter | `server`, `tool` | MCP tool invocations |
-| `sreportal_mcp_tool_call_duration_seconds` | Histogram | `server`, `tool` | MCP tool call latency |
-| `sreportal_mcp_tool_call_errors_total` | Counter | `server`, `tool` | MCP tool call errors |
-| `sreportal_mcp_sessions_active` | Gauge | `server` | Active MCP sessions (`dns`, `alerts`, `metrics`, `releases`) |
+| `sreportal_mcp_tool_calls_total` | Counter | `server`, `tool` | MCP tool invocations (`server` is `sreportal`) |
+| `sreportal_mcp_tool_call_duration_seconds` | Histogram | `server`, `tool` | MCP tool call latency (`server` is `sreportal`) |
+| `sreportal_mcp_tool_call_errors_total` | Counter | `server`, `tool` | MCP tool call errors (`server` is `sreportal`) |
+| `sreportal_mcp_sessions_active` | Gauge | `server` | Active legacy MCP sessions (`server` is `sreportal`) |
 
 ## Built-in Metrics
 

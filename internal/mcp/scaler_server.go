@@ -20,73 +20,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	domainscaler "github.com/golgoth31/sreportal/internal/domain/scaler"
-	"github.com/golgoth31/sreportal/internal/log"
-	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
-
-// ScalerServer wraps the MCP server for kubecloudscaler projections.
-// Mount at /mcp/scalers for Streamable HTTP.
-type ScalerServer struct {
-	mcpServer    *server.MCPServer
-	reader       domainscaler.Reader
-	portalReader domainportal.PortalReader
-}
 
 // defaultScalerPortal is the portal listed when the portal argument is empty.
 const defaultScalerPortal = "main"
 
-// NewScalerServer creates a new MCP server instance for scalers. portalReader
-// gates each portal on its cloudScaler feature; nil disables the gate.
-func NewScalerServer(reader domainscaler.Reader, portalReader domainportal.PortalReader) *ScalerServer {
-	s := &ScalerServer{reader: reader, portalReader: portalReader}
-
-	hooks := &server.Hooks{}
-	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-scalers")
-		logger.Info("client session registered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("scalers").Inc()
-	})
-	hooks.AddOnUnregisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-scalers")
-		logger.Info("client session unregistered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("scalers").Dec()
-	})
-	hooks.AddAfterInitialize(func(ctx context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
-		logger := log.FromContext(ctx).WithName("mcp-scalers")
-		logger.Info("client initialized",
-			"clientName", message.Params.ClientInfo.Name,
-			"clientVersion", message.Params.ClientInfo.Version,
-			"protocolVersion", message.Params.ProtocolVersion,
-		)
-	})
-
-	s.mcpServer = server.NewMCPServer(
-		"sreportal-scalers",
-		"1.0.0",
-		server.WithToolCapabilities(true),
-		server.WithHooks(hooks),
-	)
-
-	s.registerScalerTools()
-
-	return s
-}
-
-func (s *ScalerServer) registerScalerTools() {
+func (s *Server) registerScalerTools() {
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_scalers",
-			mcp.WithDescription("List kubecloudscaler resources projected for a portal. "+
+		readOnlyTool("list_scalers", "List scalers",
+			"List kubecloudscaler resources projected for a portal. "+
 				"Returns K8s, Gcp, and Flow cards with current period, ready status, "+
 				"success and failure rows, Flow steps, schedule errors, and the "+
-				"portal's last sync time and sync error."),
+				"portal's last sync time and sync error.",
 			mcp.WithString("portal",
 				mcp.Description("Portal name (defaults to main)"),
 			),
@@ -100,8 +52,10 @@ func (s *ScalerServer) registerScalerTools() {
 				mcp.Description("When true, keep only failing scalers: failed rows, "+
 					"a Flow step with failures, or a Ready condition of False"),
 			),
+			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
+			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
 		),
-		withToolMetrics("scalers", "list_scalers", s.handleListScalers),
+		withToolMetrics("list_scalers", s.handleListScalers),
 	)
 }
 
@@ -181,10 +135,14 @@ type ScalerListResult struct {
 	Portal     string         `json:"portal"`
 	LastSynced string         `json:"last_synced,omitempty"`
 	SyncError  string         `json:"sync_error,omitempty"`
-	Scalers    []ScalerResult `json:"scalers"`
+	Items      []ScalerResult `json:"items"`
+	Total      int            `json:"total"`
+	Count      int            `json:"count"`
+	HasMore    bool           `json:"has_more"`
+	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
-func (s *ScalerServer) handleListScalers(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListScalers(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	if portal == "" {
 		portal = defaultScalerPortal
@@ -198,20 +156,29 @@ func (s *ScalerServer) handleListScalers(ctx context.Context, request mcp.CallTo
 		return mcp.NewToolResultText(fmt.Sprintf("The cloudScaler feature is disabled on portal %q.", portal)), nil
 	}
 
-	views, err := s.reader.List(ctx, portal)
+	search := request.GetString("search", "")
+	kind := request.GetString("kind", "")
+	failingOnly := request.GetBool("failing_only", false)
+	limit, offset, fingerprint, err := resolveListPage(request, "list_scalers", map[string]string{
+		argPortal:      portal,
+		argSearch:      search,
+		"kind":         kind,
+		"failing_only": strconv.FormatBool(failingOnly),
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
+	views, err := s.scalerReader.List(ctx, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list scalers: %v", err)), nil
 	}
-	state, err := s.reader.SyncState(ctx, portal)
+	state, err := s.scalerReader.SyncState(ctx, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to read scaler sync state: %v", err)), nil
 	}
 
-	search := request.GetString("search", "")
-	kind := request.GetString("kind", "")
-	failingOnly := request.GetBool("failing_only", false)
-
-	out := ScalerListResult{Portal: portal, SyncError: state.Error, Scalers: make([]ScalerResult, 0, len(views))}
+	out := ScalerListResult{Portal: portal, SyncError: state.Error, Items: make([]ScalerResult, 0, len(views))}
 	if !state.LastSynced.IsZero() {
 		out.LastSynced = state.LastSynced.UTC().Format(time.RFC3339)
 	}
@@ -219,25 +186,33 @@ func (s *ScalerServer) handleListScalers(ctx context.Context, request mcp.CallTo
 		if !matchesScalerView(v, search, kind, failingOnly) {
 			continue
 		}
-		out.Scalers = append(out.Scalers, toScalerResult(v))
+		out.Items = append(out.Items, toScalerResult(v))
 	}
 
-	if len(out.Scalers) == 0 && out.SyncError == "" {
+	if len(out.Items) == 0 && out.SyncError == "" {
 		return mcp.NewToolResultText("No scalers found matching the criteria."), nil
 	}
+
+	sortScalerResults(out.Items)
+	page := applyListPage(out.Items, limit, offset, fingerprint)
+	out.Items = page.Items
+	out.Total = page.Total
+	out.Count = page.Count
+	out.HasMore = page.HasMore
+	out.NextCursor = page.NextCursor
 
 	jsonBytes, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d scaler(s):\n\n%s", len(out.Scalers), string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Found %d scaler(s):\n\n%s", page.Count, string(jsonBytes))), nil
 }
 
 // cloudScalerEnabled reports whether portal has the cloudScaler feature. Like
 // the ScalerService gate, it is true without a portal reader or when the
 // portal is unknown.
-func (s *ScalerServer) cloudScalerEnabled(ctx context.Context, portal string) (bool, error) {
+func (s *Server) cloudScalerEnabled(ctx context.Context, portal string) (bool, error) {
 	if s.portalReader == nil {
 		return true, nil
 	}
@@ -363,10 +338,4 @@ func toScalerSteps(in []domainscaler.Step) []ScalerStepResult {
 		})
 	}
 	return out
-}
-
-// Handler returns an http.Handler for the MCP Streamable HTTP transport.
-// Mount at /mcp/scalers.
-func (s *ScalerServer) Handler() http.Handler {
-	return server.NewStreamableHTTPServer(s.mcpServer)
 }
