@@ -18,9 +18,7 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sort"
 
 	domainmetrics "github.com/golgoth31/sreportal/internal/domain/metrics"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -50,7 +48,7 @@ func (s *Server) handleListMetrics(ctx context.Context, request mcp.CallToolRequ
 	subsystem := request.GetString("subsystem", "")
 	search := request.GetString("search", "")
 
-	limit, offset, fingerprint, err := resolveListPage(request, "list_metrics", map[string]string{
+	pageReq, err := resolveListPage(request, "list_metrics", map[string]string{
 		"subsystem": subsystem,
 		argSearch:   search,
 	})
@@ -58,7 +56,7 @@ func (s *Server) handleListMetrics(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	families, err := domainmetrics.Gather(s.metricsGatherer, subsystem, search)
+	families, err := domainmetrics.Gather(s.readers.Metrics, subsystem, search)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to gather metrics: %v", err)), nil
 	}
@@ -67,13 +65,5 @@ func (s *Server) handleListMetrics(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultText("No metrics found matching the criteria."), nil
 	}
 
-	sort.Slice(families, func(i, j int) bool { return families[i].Name < families[j].Name })
-	page := applyListPage(families, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal metrics: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("metric family(ies)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(metricFamilyResults(families), pageReq, "metric family(ies)"), nil
 }

@@ -283,18 +283,11 @@ func (s *FQDNStore) Get(ctx context.Context, name, recordType string) (domaindns
 	var match *domaindns.FQDNView
 	var matchType string
 	for k, v := range s.fqdns {
-		if strings.ToLower(k.Name) != lname {
-			continue
-		}
-		if recordType != "" {
-			if k.RecordType == recordType {
-				return cloneFQDNView(v), nil
-			}
+		if strings.ToLower(k.Name) != lname || (recordType != "" && k.RecordType != recordType) {
 			continue
 		}
 		if match == nil || k.RecordType < matchType {
-			match = v
-			matchType = k.RecordType
+			match, matchType = v, k.RecordType
 		}
 	}
 	if match != nil {

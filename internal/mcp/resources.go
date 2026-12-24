@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	domainalertmanager "github.com/golgoth31/sreportal/internal/domain/alertmanagerreadmodel"
@@ -81,14 +82,14 @@ func (s *Server) registerResources() {
 			mcp.WithTemplateDescription("Status snapshot for one portal."),
 			mcp.WithTemplateMIMEType(resourceMIMEJSON),
 		),
-		withResourceMetrics("portal-status", s.handlePortalStatusResource),
+		withResourceMetrics("portal-status", s.portalResource("status", s.readPortalStatus)),
 	)
 	s.mcpServer.AddResourceTemplate(
 		mcp.NewResourceTemplate("sreportal://portal/{portal}/alerts", "portal-alerts",
 			mcp.WithTemplateDescription("Active alerts snapshot for one portal."),
 			mcp.WithTemplateMIMEType(resourceMIMEJSON),
 		),
-		withResourceMetrics("portal-alerts", s.handlePortalAlertsResource),
+		withResourceMetrics("portal-alerts", s.portalResource("alerts", s.readPortalAlerts)),
 	)
 	s.mcpServer.AddResourceTemplate(
 		mcp.NewResourceTemplate(fqdnResourceTemplate, "portal-fqdn",
@@ -102,33 +103,31 @@ func (s *Server) registerResources() {
 			mcp.WithTemplateDescription("Image registry host summary for one portal."),
 			mcp.WithTemplateMIMEType(resourceMIMEJSON),
 		),
-		withResourceMetrics("portal-images", s.handlePortalImagesResource),
+		withResourceMetrics("portal-images", s.portalResource("images", s.readPortalImages)),
 	)
 	s.mcpServer.AddResourceTemplate(
 		mcp.NewResourceTemplate("sreportal://portal/{portal}/scalers", "portal-scalers",
 			mcp.WithTemplateDescription("Scaler cards and sync state for one portal."),
 			mcp.WithTemplateMIMEType(resourceMIMEJSON),
 		),
-		withResourceMetrics("portal-scalers", s.handlePortalScalersResource),
+		withResourceMetrics("portal-scalers", s.portalResource("scalers", s.readPortalScalers)),
 	)
 }
 
-func jsonResource(uri, body string) []mcp.ResourceContents {
-	return []mcp.ResourceContents{mcp.TextResourceContents{
-		URI: uri, MIMEType: resourceMIMEJSON, Text: body,
-	}}
-}
-
-func marshalResource(v any) (string, error) {
-	jsonBytes, err := json.MarshalIndent(v, "", "  ")
+func jsonResource(uri string, v any) ([]mcp.ResourceContents, error) {
+	body, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(jsonBytes), nil
+	return []mcp.ResourceContents{mcp.TextResourceContents{
+		URI: uri, MIMEType: resourceMIMEJSON, Text: string(body),
+	}}, nil
 }
 
-func validResourceSegment(segment string) bool {
-	return segment != "" && !strings.Contains(segment, "/")
+func validResourceSegments(segments []string) bool {
+	return !slices.ContainsFunc(segments, func(segment string) bool {
+		return segment == "" || strings.Contains(segment, "/")
+	})
 }
 
 type resourceNotFoundError struct {
@@ -144,13 +143,7 @@ func (e resourceNotFoundError) Unwrap() error {
 }
 
 func (e resourceNotFoundError) JSONRPCError() mcp.JSONRPCError {
-	return mcp.JSONRPCError{
-		JSONRPC: mcp.JSONRPC_VERSION,
-		Error: mcp.JSONRPCErrorDetails{
-			Code:    e.code,
-			Message: server.ErrResourceNotFound.Error(),
-		},
-	}
+	return mcp.NewJSONRPCError(mcp.RequestId{}, e.code, e.Error(), nil)
 }
 
 func missingResource(ctx context.Context) error {
@@ -161,25 +154,58 @@ func missingResource(ctx context.Context) error {
 	return server.NewHandlerError(resourceNotFoundError{code: code})
 }
 
-func (s *Server) requirePortal(ctx context.Context, portal string) error {
-	if !validResourceSegment(portal) {
-		return missingResource(ctx)
-	}
-	views, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
+// findPortal returns the first portal called name.
+func (s *Server) findPortal(ctx context.Context, name string) (view domainportal.PortalView, found bool, err error) {
+	views, err := s.readers.Portal.List(ctx, domainportal.PortalFilters{})
 	if err != nil {
-		return fmt.Errorf("list portals: %w", err)
+		return domainportal.PortalView{}, false, fmt.Errorf("list portals: %w", err)
 	}
 	for _, view := range views {
-		if view.Name == portal {
-			return nil
+		if view.Name == name {
+			return view, true, nil
 		}
 	}
-	return missingResource(ctx)
+	return domainportal.PortalView{}, false, nil
+}
+
+// resolvePortalURI matches uri against sreportal://portal/{portal}/{kind}
+// followed by extra segments. It returns the portal and those segments, or a
+// missing resource error.
+func (s *Server) resolvePortalURI(ctx context.Context, uri, kind string, extra int) (domainportal.PortalView, []string, error) {
+	parts := portalPathParts(uri)
+	if len(parts) != 2+extra || parts[1] != kind || !validResourceSegments(parts) {
+		return domainportal.PortalView{}, nil, missingResource(ctx)
+	}
+	portal, found, err := s.findPortal(ctx, parts[0])
+	if err != nil {
+		return domainportal.PortalView{}, nil, err
+	}
+	if !found {
+		return domainportal.PortalView{}, nil, missingResource(ctx)
+	}
+	return portal, parts[2:], nil
+}
+
+// portalResource serves the value read returns for the portal in the URI.
+func (s *Server) portalResource(
+	kind string, read func(ctx context.Context, portal domainportal.PortalView) (any, error),
+) server.ResourceTemplateHandlerFunc {
+	return func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+		portal, _, err := s.resolvePortalURI(ctx, request.Params.URI, kind, 0)
+		if err != nil {
+			return nil, err
+		}
+		snapshot, err := read(ctx, portal)
+		if err != nil {
+			return nil, err
+		}
+		return jsonResource(request.Params.URI, snapshot)
+	}
 }
 
 // portalPathParts splits a portal resource URI into decoded path segments. It
 // decodes after the split, so an encoded slash stays inside its segment and
-// validResourceSegment rejects it.
+// validResourceSegments rejects it.
 func portalPathParts(uri string) []string {
 	path, ok := strings.CutPrefix(uri, portalResourcePrefix)
 	if !ok {
@@ -196,104 +222,73 @@ func portalPathParts(uri string) []string {
 	return parts
 }
 
-func capItems[T any](items []T) (capped []T, truncated bool, total int) {
-	total = len(items)
-	if total > defaultListLimit {
-		return items[:defaultListLimit], true, total
+func capItems[T any](items []T) (capped []T, truncated bool) {
+	if len(items) > defaultListLimit {
+		return items[:defaultListLimit], true
 	}
 	if items == nil {
 		items = []T{}
 	}
-	return items, false, total
+	return items, false
 }
 
 func newResourceCollection[T any](items []T) resourceCollection[T] {
-	capped, truncated, total := capItems(items)
-	snapshot := resourceCollection[T]{Items: capped}
+	capped, truncated := capItems(items)
+	snapshot := resourceCollection[T]{Items: capped, Truncated: truncated}
 	if truncated {
-		snapshot.Truncated = true
-		snapshot.Total = total
+		snapshot.Total = len(items)
 	}
 	return snapshot
 }
 
-func collectionBody[T any](items []T) (string, error) {
-	return marshalResource(newResourceCollection(items))
-}
-
 func (s *Server) handlePortalsResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	views, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
+	views, err := s.readers.Portal.List(ctx, domainportal.PortalFilters{})
 	if err != nil {
 		return nil, fmt.Errorf("list portals: %w", err)
 	}
 
-	body, err := marshalResource(portalResultsFromViews(views))
-	if err != nil {
-		return nil, err
-	}
-	return jsonResource(request.Params.URI, body), nil
+	return jsonResource(request.Params.URI, portalResultsFromViews(views))
 }
 
-func (s *Server) handlePortalStatusResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	parts := portalPathParts(request.Params.URI)
-	if len(parts) != 2 || parts[1] != "status" || !validResourceSegment(parts[0]) {
-		return nil, missingResource(ctx)
-	}
-	portal := parts[0]
-	if err := s.requirePortal(ctx, portal); err != nil {
-		return nil, err
-	}
-
-	componentViews, err := s.componentReader.List(ctx, domaincomponent.ListOptions{PortalRef: portal})
+func (s *Server) readPortalStatus(ctx context.Context, portal domainportal.PortalView) (any, error) {
+	views, err := s.readers.Components.List(ctx, domaincomponent.ListOptions{PortalRef: portal.Name})
 	if err != nil {
-		return nil, fmt.Errorf("list components for portal %q: %w", portal, err)
+		return nil, fmt.Errorf("list components for portal %q: %w", portal.Name, err)
 	}
-
-	statusCounts, global := summarizeComponentStatus(componentViews, true)
-	components := componentResultsFromViews(componentViews)
-
-	incidents, err := s.portalIncidentResults(ctx, portal)
+	incidents, err := s.portalIncidentResults(ctx, portal.Name)
 	if err != nil {
 		return nil, err
 	}
-	maintenances, err := s.portalMaintenanceResults(ctx, portal)
+	maintenances, err := s.portalMaintenanceResults(ctx, portal.Name)
 	if err != nil {
 		return nil, err
 	}
 
-	componentTotal := len(components)
-	incidentTotal := len(incidents)
-	maintenanceTotal := len(maintenances)
-	cappedComponents, componentsTruncated, _ := capItems(components)
-	cappedIncidents, incidentsTruncated, _ := capItems(incidents)
-	cappedMaintenances, maintenancesTruncated, _ := capItems(maintenances)
+	cappedComponents, componentsTruncated := capItems(componentResultsFromViews(views))
+	cappedIncidents, incidentsTruncated := capItems(incidents)
+	cappedMaintenances, maintenancesTruncated := capItems(maintenances)
 
 	snapshot := portalStatusResource{
-		GlobalStatus: global,
-		StatusCounts: statusCounts,
+		GlobalStatus: string(domaincomponent.ComputeGlobalStatus(views)),
+		StatusCounts: componentStatusCounts(views),
 		Components:   cappedComponents,
 		Incidents:    cappedIncidents,
 		Maintenances: cappedMaintenances,
+		Truncated:    componentsTruncated || incidentsTruncated || maintenancesTruncated,
 	}
-	if componentsTruncated || incidentsTruncated || maintenancesTruncated {
-		snapshot.Truncated = true
+	if snapshot.Truncated {
 		snapshot.Totals = map[string]int{
-			"components":   componentTotal,
-			"incidents":    incidentTotal,
-			"maintenances": maintenanceTotal,
+			"components":   len(views),
+			"incidents":    len(incidents),
+			"maintenances": len(maintenances),
 		}
 	}
-
-	body, err := marshalResource(snapshot)
-	if err != nil {
-		return nil, err
-	}
-	return jsonResource(request.Params.URI, body), nil
+	return snapshot, nil
 }
 
 // portalIncidentResults returns the unresolved incidents of portal.
 func (s *Server) portalIncidentResults(ctx context.Context, portal string) ([]IncidentResult, error) {
-	views, err := s.incidentReader.List(ctx, domainincident.ListOptions{PortalRef: portal})
+	views, err := s.readers.Incidents.List(ctx, domainincident.ListOptions{PortalRef: portal})
 	if err != nil {
 		return nil, fmt.Errorf("list incidents for portal %q: %w", portal, err)
 	}
@@ -309,7 +304,7 @@ func (s *Server) portalIncidentResults(ctx context.Context, portal string) ([]In
 // portalMaintenanceResults returns the upcoming and in-progress maintenances
 // of portal.
 func (s *Server) portalMaintenanceResults(ctx context.Context, portal string) ([]MaintenanceResult, error) {
-	views, err := s.maintenanceReader.List(ctx, domainmaint.ListOptions{PortalRef: portal})
+	views, err := s.readers.Maintenances.List(ctx, domainmaint.ListOptions{PortalRef: portal})
 	if err != nil {
 		return nil, fmt.Errorf("list maintenances for portal %q: %w", portal, err)
 	}
@@ -322,128 +317,65 @@ func (s *Server) portalMaintenanceResults(ctx context.Context, portal string) ([
 	return maintenanceResultsFromViews(pending), nil
 }
 
-func (s *Server) handlePortalAlertsResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	parts := portalPathParts(request.Params.URI)
-	if len(parts) != 2 || parts[1] != "alerts" || !validResourceSegment(parts[0]) {
-		return nil, missingResource(ctx)
-	}
-	portal := parts[0]
-	if err := s.requirePortal(ctx, portal); err != nil {
-		return nil, err
-	}
-
-	views, err := s.alertReader.List(ctx, domainalertmanager.AlertmanagerFilters{Portal: portal})
+func (s *Server) readPortalAlerts(ctx context.Context, portal domainportal.PortalView) (any, error) {
+	views, err := s.readers.Alerts.List(ctx, domainalertmanager.AlertmanagerFilters{Portal: portal.Name})
 	if err != nil {
-		return nil, fmt.Errorf("list alerts for portal %q: %w", portal, err)
+		return nil, fmt.Errorf("list alerts for portal %q: %w", portal.Name, err)
 	}
-	results := alertmanagerResultsFromViews(views, func(a domainalertmanager.AlertView) bool {
+	return newResourceCollection(alertmanagerResultsFromViews(views, func(a domainalertmanager.AlertView) bool {
 		return a.State == "active"
-	})
-
-	body, err := collectionBody(results)
-	if err != nil {
-		return nil, err
-	}
-	return jsonResource(request.Params.URI, body), nil
+	})), nil
 }
 
 func (s *Server) handlePortalFQDNResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	parts := portalPathParts(request.Params.URI)
-	if len(parts) != 3 || parts[1] != "fqdn" || !validResourceSegment(parts[0]) || !validResourceSegment(parts[2]) {
-		return nil, missingResource(ctx)
-	}
-	portal := parts[0]
-	fqdn := strings.ToLower(strings.TrimSuffix(parts[2], "."))
-	if err := s.requirePortal(ctx, portal); err != nil {
+	portal, rest, err := s.resolvePortalURI(ctx, request.Params.URI, "fqdn", 1)
+	if err != nil {
 		return nil, err
 	}
+	fqdn := normalizeFQDN(rest[0])
 
-	views, err := s.fqdnReader.List(ctx, domaindns.FQDNFilters{Portal: portal, Search: fqdn})
+	views, err := s.readers.FQDN.List(ctx, domaindns.FQDNFilters{Portal: portal.Name, Search: fqdn})
 	if err != nil {
-		return nil, fmt.Errorf("list FQDNs for portal %q: %w", portal, err)
+		return nil, fmt.Errorf("list FQDNs for portal %q: %w", portal.Name, err)
 	}
-
 	match := firstFQDNMatch(views, fqdn)
 	if match == nil {
 		return nil, missingResource(ctx)
 	}
-
-	body, err := marshalResource(fqdnDetailsFromView(*match, portal))
-	if err != nil {
-		return nil, err
-	}
-	return jsonResource(request.Params.URI, body), nil
+	return jsonResource(request.Params.URI, fqdnDetailsFromView(*match, portal.Name))
 }
 
-func (s *Server) handlePortalImagesResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	parts := portalPathParts(request.Params.URI)
-	if len(parts) != 2 || parts[1] != "images" || !validResourceSegment(parts[0]) {
-		return nil, missingResource(ctx)
-	}
-	portal := parts[0]
-	if err := s.requirePortal(ctx, portal); err != nil {
-		return nil, err
-	}
-
-	views, err := s.imageReader.List(ctx, domainimage.ImageFilters{Portal: portal})
+func (s *Server) readPortalImages(ctx context.Context, portal domainportal.PortalView) (any, error) {
+	views, err := s.readers.Images.List(ctx, domainimage.ImageFilters{Portal: portal.Name})
 	if err != nil {
-		return nil, fmt.Errorf("list images for portal %q: %w", portal, err)
+		return nil, fmt.Errorf("list images for portal %q: %w", portal.Name, err)
 	}
-
-	body, err := collectionBody(hostSummariesFromViews(views))
-	if err != nil {
-		return nil, err
-	}
-	return jsonResource(request.Params.URI, body), nil
+	return newResourceCollection(hostSummariesFromViews(views)), nil
 }
 
-func (s *Server) handlePortalScalersResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	parts := portalPathParts(request.Params.URI)
-	if len(parts) != 2 || parts[1] != "scalers" || !validResourceSegment(parts[0]) {
-		return nil, missingResource(ctx)
-	}
-	portal := parts[0]
-	if err := s.requirePortal(ctx, portal); err != nil {
-		return nil, err
+func (s *Server) readPortalScalers(ctx context.Context, portal domainportal.PortalView) (any, error) {
+	if !portal.Features.CloudScaler {
+		return map[string]string{"message": cloudScalerDisabledText(portal.Name)}, nil
 	}
 
-	enabled, err := s.cloudScalerEnabled(ctx, portal)
+	views, err := s.readers.Scalers.List(ctx, portal.Name)
 	if err != nil {
-		return nil, fmt.Errorf("read cloudScaler feature for portal %q: %w", portal, err)
+		return nil, fmt.Errorf("list scalers for portal %q: %w", portal.Name, err)
 	}
-	if !enabled {
-		body, marshalErr := marshalResource(map[string]string{
-			"message": fmt.Sprintf("The cloudScaler feature is disabled on portal %q.", portal),
-		})
-		if marshalErr != nil {
-			return nil, marshalErr
-		}
-		return jsonResource(request.Params.URI, body), nil
+	state, err := s.readers.Scalers.SyncState(ctx, portal.Name)
+	if err != nil {
+		return nil, fmt.Errorf("read scaler sync state for portal %q: %w", portal.Name, err)
 	}
 
-	views, err := s.scalerReader.List(ctx, portal)
-	if err != nil {
-		return nil, fmt.Errorf("list scalers for portal %q: %w", portal, err)
-	}
-	state, err := s.scalerReader.SyncState(ctx, portal)
-	if err != nil {
-		return nil, fmt.Errorf("read scaler sync state for portal %q: %w", portal, err)
-	}
-
-	out := make([]ScalerResult, 0, len(views))
+	results := make([]ScalerResult, 0, len(views))
 	for _, v := range views {
-		out = append(out, toScalerResult(v))
+		results = append(results, toScalerResult(v))
 	}
-	sortScalerResults(out)
-
-	body, err := marshalResource(portalScalersResource{
-		Portal:             portal,
+	sortScalerResults(results)
+	return portalScalersResource{
+		Portal:             portal.Name,
 		LastSynced:         formatLastSynced(state),
 		SyncError:          state.Error,
-		resourceCollection: newResourceCollection(out),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return jsonResource(request.Params.URI, body), nil
+		resourceCollection: newResourceCollection(results),
+	}, nil
 }

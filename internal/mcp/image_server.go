@@ -18,7 +18,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	domainimage "github.com/golgoth31/sreportal/internal/domain/image"
@@ -125,7 +124,6 @@ type ImageWorkloadResult struct {
 
 // ImageResult represents a single image entry in the list results.
 type ImageResult struct {
-	portal           string
 	Registry         string                `json:"registry"`
 	Repository       string                `json:"repository"`
 	Tag              string                `json:"tag"`
@@ -145,7 +143,7 @@ func (s *Server) handleListImages(ctx context.Context, request mcp.CallToolReque
 	search := request.GetString("search", "")
 	registry := request.GetString("registry", "")
 	tagType := request.GetString("tag_type", "")
-	limit, offset, fingerprint, err := resolveListPage(request, "list_images", map[string]string{
+	pageReq, err := resolveListPage(request, "list_images", map[string]string{
 		argPortal:  portal,
 		argSearch:  search,
 		"registry": registry,
@@ -155,7 +153,7 @@ func (s *Server) handleListImages(ctx context.Context, request mcp.CallToolReque
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	views, err := s.imageReader.List(ctx, domainimage.ImageFilters{
+	views, err := s.readers.Images.List(ctx, domainimage.ImageFilters{
 		Portal:   portal,
 		Search:   search,
 		Registry: registry,
@@ -169,27 +167,26 @@ func (s *Server) handleListImages(ctx context.Context, request mcp.CallToolReque
 		return mcp.NewToolResultText("No images found matching the criteria."), nil
 	}
 
-	results := make([]ImageResult, 0, len(views))
-	for _, v := range views {
-		results = append(results, toImageResult(v, mcpWorkloads(v.Workloads)))
-	}
-
-	sortImageResults(results)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("image(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedImages(views, pageReq, "image(s)"), nil
 }
 
-// toImageResult lifts an ImageView + workloads slice into the JSON-friendly
+// pagedImages sorts views, and maps only the requested page to results.
+func pagedImages(views []domainimage.ImageView, req pageRequest, noun string) *mcp.CallToolResult {
+	sortImageViews(views)
+	page := applyListPage(views, req)
+	items := make([]ImageResult, 0, len(page.Items))
+	for _, v := range page.Items {
+		items = append(items, toImageResult(v))
+	}
+	return pageResult(listPage[ImageResult]{
+		Items: items, Total: page.Total, Count: page.Count, HasMore: page.HasMore, NextCursor: page.NextCursor,
+	}, noun)
+}
+
+// toImageResult lifts an ImageView into the JSON-friendly
 // MCP result, including the registry-version-lookup fields.
-func toImageResult(v domainimage.ImageView, workloads []ImageWorkloadResult) ImageResult {
+func toImageResult(v domainimage.ImageView) ImageResult {
 	r := ImageResult{
-		portal:           v.PortalRef,
 		Registry:         v.Registry,
 		Repository:       v.Repository,
 		Tag:              v.Tag,
@@ -200,7 +197,7 @@ func toImageResult(v domainimage.ImageView, workloads []ImageWorkloadResult) Ima
 		LatestVersion:    v.LatestVersion,
 		LatestError:      v.LatestError,
 		UpgradeAvailable: v.UpgradeAvailable,
-		Workloads:        workloads,
+		Workloads:        mcpWorkloads(v.Workloads),
 	}
 	if v.LatestCheckedAt != nil {
 		r.LatestCheckedAt = v.LatestCheckedAt.UTC().Format("2006-01-02T15:04:05Z")
@@ -211,7 +208,7 @@ func toImageResult(v domainimage.ImageView, workloads []ImageWorkloadResult) Ima
 func (s *Server) handleListUpgrades(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	host := request.GetString("host", "")
-	limit, offset, fingerprint, err := resolveListPage(request, "list_upgrades", map[string]string{
+	pageReq, err := resolveListPage(request, "list_upgrades", map[string]string{
 		argPortal: portal,
 		"host":    host,
 	})
@@ -219,7 +216,7 @@ func (s *Server) handleListUpgrades(ctx context.Context, request mcp.CallToolReq
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	views, err := s.imageReader.List(ctx, domainimage.ImageFilters{
+	views, err := s.readers.Images.List(ctx, domainimage.ImageFilters{
 		Portal:   portal,
 		Registry: host,
 	})
@@ -227,27 +224,19 @@ func (s *Server) handleListUpgrades(ctx context.Context, request mcp.CallToolReq
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list images: %v", err)), nil
 	}
 
-	results := make([]ImageResult, 0)
+	results := make([]domainimage.ImageView, 0)
 	for _, v := range views {
 		if !v.UpgradeAvailable {
 			continue
 		}
-		workloads := mcpWorkloads(v.Workloads)
-		results = append(results, toImageResult(v, workloads))
+		results = append(results, v)
 	}
 
 	if len(results) == 0 {
 		return mcp.NewToolResultText("No upgrades available."), nil
 	}
 
-	sortImageResults(results)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-	return mcp.NewToolResultText(foundText("upgrade(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedImages(results, pageReq, "upgrade(s)"), nil
 }
 
 func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -262,7 +251,7 @@ func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRe
 
 	portal := request.GetString("portal", "")
 	host := request.GetString("host", "")
-	limit, offset, fingerprint, err := resolveListPage(request, "list_mutations", map[string]string{
+	pageReq, err := resolveListPage(request, "list_mutations", map[string]string{
 		argPortal:     portal,
 		"host":        host,
 		"change_type": wantedType,
@@ -271,7 +260,7 @@ func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRe
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	views, err := s.imageReader.List(ctx, domainimage.ImageFilters{
+	views, err := s.readers.Images.List(ctx, domainimage.ImageFilters{
 		Portal:   portal,
 		Registry: host,
 	})
@@ -279,7 +268,7 @@ func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRe
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list images: %v", err)), nil
 	}
 
-	results := make([]ImageResult, 0)
+	results := make([]domainimage.ImageView, 0)
 	for _, v := range views {
 		if v.ChangeType != mutated && v.ChangeType != injected {
 			continue
@@ -287,22 +276,14 @@ func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRe
 		if wantedType != "" && v.ChangeType != wantedType {
 			continue
 		}
-		workloads := mcpWorkloads(v.Workloads)
-		results = append(results, toImageResult(v, workloads))
+		results = append(results, v)
 	}
 
 	if len(results) == 0 {
 		return mcp.NewToolResultText("No mutations found."), nil
 	}
 
-	sortImageResults(results)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-	return mcp.NewToolResultText(foundText("mutation(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedImages(results, pageReq, "mutation(s)"), nil
 }
 
 // HostSummary aggregates per-host counts for the summary tool.
@@ -320,27 +301,21 @@ func (s *Server) handleSummary(ctx context.Context, request mcp.CallToolRequest)
 	if tool == "" {
 		tool = "image_summary"
 	}
-	limit, offset, fingerprint, err := resolveListPage(request, tool, map[string]string{
+	pageReq, err := resolveListPage(request, tool, map[string]string{
 		argPortal: portal,
 	})
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	views, err := s.imageReader.List(ctx, domainimage.ImageFilters{
+	views, err := s.readers.Images.List(ctx, domainimage.ImageFilters{
 		Portal: portal,
 	})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list images: %v", err)), nil
 	}
 
-	page := applyListPage(hostSummariesFromViews(views), limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-	return mcp.NewToolResultText(foundText("registry host(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(hostSummariesFromViews(views), pageReq, "registry host(s)"), nil
 }
 
 // mcpWorkloads converts a domain WorkloadRef slice into the MCP wire format.

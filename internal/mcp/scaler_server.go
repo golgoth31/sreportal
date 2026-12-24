@@ -29,9 +29,6 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-// defaultScalerPortal is the portal listed when the portal argument is empty.
-const defaultScalerPortal = "main"
-
 func (s *Server) registerScalerTools() {
 	s.mcpServer.AddTool(
 		readOnlyTool("list_scalers", "List scalers",
@@ -132,20 +129,16 @@ type ScalerResult struct {
 // ScalerListResult is the list_scalers output: the portal's cards and its
 // sync state.
 type ScalerListResult struct {
-	Portal     string         `json:"portal"`
-	LastSynced string         `json:"last_synced,omitempty"`
-	SyncError  string         `json:"sync_error,omitempty"`
-	Items      []ScalerResult `json:"items"`
-	Total      int            `json:"total"`
-	Count      int            `json:"count"`
-	HasMore    bool           `json:"has_more"`
-	NextCursor string         `json:"next_cursor,omitempty"`
+	Portal     string `json:"portal"`
+	LastSynced string `json:"last_synced,omitempty"`
+	SyncError  string `json:"sync_error,omitempty"`
+	listPage[ScalerResult]
 }
 
 func (s *Server) handleListScalers(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	if portal == "" {
-		portal = defaultScalerPortal
+		portal = domainportal.MainPortalName
 	}
 
 	enabled, err := s.cloudScalerEnabled(ctx, portal)
@@ -153,13 +146,13 @@ func (s *Server) handleListScalers(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(fmt.Sprintf("failed to read portal %q: %v", portal, err)), nil
 	}
 	if !enabled {
-		return mcp.NewToolResultText(fmt.Sprintf("The cloudScaler feature is disabled on portal %q.", portal)), nil
+		return mcp.NewToolResultText(cloudScalerDisabledText(portal)), nil
 	}
 
 	search := request.GetString("search", "")
 	kind := request.GetString("kind", "")
 	failingOnly := request.GetBool("failing_only", false)
-	limit, offset, fingerprint, err := resolveListPage(request, "list_scalers", map[string]string{
+	pageReq, err := resolveListPage(request, "list_scalers", map[string]string{
 		argPortal:      portal,
 		argSearch:      search,
 		"kind":         kind,
@@ -169,46 +162,40 @@ func (s *Server) handleListScalers(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	views, err := s.scalerReader.List(ctx, portal)
+	views, err := s.readers.Scalers.List(ctx, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list scalers: %v", err)), nil
 	}
-	state, err := s.scalerReader.SyncState(ctx, portal)
+	state, err := s.readers.Scalers.SyncState(ctx, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to read scaler sync state: %v", err)), nil
 	}
 
+	results := make([]ScalerResult, 0, len(views))
+	for _, v := range views {
+		if matchesScalerView(v, search, kind, failingOnly) {
+			results = append(results, toScalerResult(v))
+		}
+	}
+
+	if len(results) == 0 && state.Error == "" {
+		return mcp.NewToolResultText("No scalers found matching the criteria."), nil
+	}
+
+	sortScalerResults(results)
 	out := ScalerListResult{
 		Portal:     portal,
 		LastSynced: formatLastSynced(state),
 		SyncError:  state.Error,
-		Items:      make([]ScalerResult, 0, len(views)),
+		listPage:   applyListPage(results, pageReq),
 	}
-	for _, v := range views {
-		if !matchesScalerView(v, search, kind, failingOnly) {
-			continue
-		}
-		out.Items = append(out.Items, toScalerResult(v))
-	}
-
-	if len(out.Items) == 0 && out.SyncError == "" {
-		return mcp.NewToolResultText("No scalers found matching the criteria."), nil
-	}
-
-	sortScalerResults(out.Items)
-	page := applyListPage(out.Items, limit, offset, fingerprint)
-	out.Items = page.Items
-	out.Total = page.Total
-	out.Count = page.Count
-	out.HasMore = page.HasMore
-	out.NextCursor = page.NextCursor
 
 	jsonBytes, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(foundText("scaler(s)", page.Count, page.Total, jsonBytes)), nil
+	return mcp.NewToolResultText(foundText("scaler(s)", out.Count, out.Total, jsonBytes)), nil
 }
 
 // formatLastSynced returns "" when the portal was never synced.
@@ -219,19 +206,18 @@ func formatLastSynced(state domainscaler.SyncState) string {
 	return state.LastSynced.UTC().Format(time.RFC3339)
 }
 
+func cloudScalerDisabledText(portal string) string {
+	return fmt.Sprintf("The cloudScaler feature is disabled on portal %q.", portal)
+}
+
 // cloudScalerEnabled reports whether portal has the cloudScaler feature. Like
 // the ScalerService gate, it is true when the portal is unknown.
 func (s *Server) cloudScalerEnabled(ctx context.Context, portal string) (bool, error) {
-	portals, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
+	view, found, err := s.findPortal(ctx, portal)
 	if err != nil {
 		return false, err
 	}
-	for _, p := range portals {
-		if p.Name == portal {
-			return p.Features.CloudScaler, nil
-		}
-	}
-	return true, nil
+	return !found || view.Features.CloudScaler, nil
 }
 
 func matchesScalerView(v domainscaler.View, search, kind string, failingOnly bool) bool {

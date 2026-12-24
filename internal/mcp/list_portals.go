@@ -18,7 +18,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -48,12 +47,12 @@ type PortalResult struct {
 
 // handleListPortals handles the list_portals tool call
 func (s *Server) handleListPortals(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	limit, offset, fingerprint, err := resolveListPage(request, "list_portals", map[string]string{})
+	pageReq, err := resolveListPage(request, "list_portals", map[string]string{})
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	views, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
+	views, err := s.readers.Portal.List(ctx, domainportal.PortalFilters{})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list portals: %v", err)), nil
 	}
@@ -63,12 +62,5 @@ func (s *Server) handleListPortals(ctx context.Context, request mcp.CallToolRequ
 	}
 
 	results := portalResultsFromViews(views)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("portal(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(results, pageReq, "portal(s)"), nil
 }

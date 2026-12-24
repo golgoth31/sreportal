@@ -17,7 +17,9 @@ limitations under the License.
 package mcp
 
 import (
+	"cmp"
 	"fmt"
+	"math"
 	"sort"
 
 	domainalertmanager "github.com/golgoth31/sreportal/internal/domain/alertmanagerreadmodel"
@@ -27,6 +29,7 @@ import (
 	domainimageregistry "github.com/golgoth31/sreportal/internal/domain/imageregistry"
 	domainincident "github.com/golgoth31/sreportal/internal/domain/incident"
 	domainmaint "github.com/golgoth31/sreportal/internal/domain/maintenance"
+	domainmetrics "github.com/golgoth31/sreportal/internal/domain/metrics"
 	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 )
 
@@ -151,34 +154,12 @@ func alertmanagerResultsFromViews(
 	return results
 }
 
-func summarizeComponentStatus(views []domaincomponent.ComponentView, emptyUnknown bool) (map[string]int, string) {
-	statusCounts := make(map[string]int)
+func componentStatusCounts(views []domaincomponent.ComponentView) map[string]int {
+	counts := make(map[string]int)
 	for _, v := range views {
-		status := string(v.ComputedStatus)
-		if status == "" {
-			status = string(v.DeclaredStatus)
-		}
-		statusCounts[status]++
+		counts[string(cmp.Or(v.ComputedStatus, v.DeclaredStatus))]++
 	}
-
-	global := statusOperational
-	if emptyUnknown && len(views) == 0 {
-		global = statusUnknown
-	}
-	severityOrder := map[string]int{
-		"major_outage":    6,
-		"partial_outage":  5,
-		"degraded":        4,
-		"maintenance":     3,
-		statusUnknown:     2,
-		statusOperational: 1,
-	}
-	for status := range statusCounts {
-		if severityOrder[status] > severityOrder[global] {
-			global = status
-		}
-	}
-	return statusCounts, global
+	return counts
 }
 
 func componentResultsFromViews(views []domaincomponent.ComponentView) []ComponentResult {
@@ -319,4 +300,71 @@ func fqdnDetailsFromView(view domaindns.FQDNView, portal string) FQDNDetails {
 		details.LastSeen = view.LastSeen.Format("2006-01-02T15:04:05Z07:00")
 	}
 	return details
+}
+
+// The metric results keep the JSON contract out of the domain types.
+
+// MetricFamilyResult is the MCP JSON representation of a metric family.
+type MetricFamilyResult struct {
+	Name    string         `json:"name"`
+	Help    string         `json:"help"`
+	Type    string         `json:"type"`
+	Metrics []MetricResult `json:"metrics"`
+}
+
+// MetricResult is the MCP JSON representation of one metric.
+type MetricResult struct {
+	Labels    map[string]string `json:"labels,omitempty"`
+	Value     float64           `json:"value"`
+	Histogram *HistogramResult  `json:"histogram,omitempty"`
+}
+
+// HistogramResult is the MCP JSON representation of a histogram value.
+type HistogramResult struct {
+	SampleCount uint64                  `json:"sample_count"`
+	SampleSum   float64                 `json:"sample_sum"`
+	Buckets     []HistogramBucketResult `json:"buckets"`
+}
+
+// HistogramBucketResult is the MCP JSON representation of a histogram bucket.
+type HistogramBucketResult struct {
+	CumulativeCount uint64 `json:"cumulative_count"`
+	// UpperBound is a number, or the string "+Inf" because JSON numbers cannot
+	// represent infinity.
+	UpperBound any `json:"upper_bound"`
+}
+
+func metricFamilyResults(families []domainmetrics.MetricFamily) []MetricFamilyResult {
+	results := make([]MetricFamilyResult, 0, len(families))
+	for _, f := range families {
+		result := MetricFamilyResult{
+			Name: f.Name, Help: f.Help, Type: f.Type, Metrics: make([]MetricResult, 0, len(f.Metrics)),
+		}
+		for _, m := range f.Metrics {
+			result.Metrics = append(result.Metrics, MetricResult{
+				Labels: m.Labels, Value: m.Value, Histogram: histogramResult(m.Histogram),
+			})
+		}
+		results = append(results, result)
+	}
+	return results
+}
+
+func histogramResult(h *domainmetrics.HistogramValue) *HistogramResult {
+	if h == nil {
+		return nil
+	}
+	result := &HistogramResult{
+		SampleCount: h.SampleCount, SampleSum: h.SampleSum, Buckets: make([]HistogramBucketResult, 0, len(h.Buckets)),
+	}
+	for _, b := range h.Buckets {
+		var upperBound any = b.UpperBound
+		if math.IsInf(b.UpperBound, 1) {
+			upperBound = "+Inf"
+		}
+		result.Buckets = append(result.Buckets, HistogramBucketResult{
+			CumulativeCount: b.CumulativeCount, UpperBound: upperBound,
+		})
+	}
+	return result
 }

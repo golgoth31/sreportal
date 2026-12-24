@@ -180,24 +180,31 @@ func pageWindow(total, offset, limit int) (start, end int, hasMore bool) {
 	return start, end, end < total
 }
 
-func resolveListPage(request mcp.CallToolRequest, tool string, filters map[string]string) (limit, offset int, fingerprint string, err error) {
-	limit, cursor, err := parseListPage(request)
-	if err != nil {
-		return 0, 0, "", err
-	}
-	fingerprint = listFingerprint(tool, filters)
-	if cursor == "" {
-		return limit, 0, fingerprint, nil
-	}
-	offset, err = decodeListCursor(cursor, fingerprint)
-	if err != nil {
-		return 0, 0, "", err
-	}
-	return limit, offset, fingerprint, nil
+// pageRequest is a validated page position for one tool and its filters.
+type pageRequest struct {
+	limit       int
+	offset      int
+	fingerprint string
 }
 
-func applyListPage[T any](items []T, limit, offset int, fingerprint string) listPage[T] {
-	start, end, hasMore := pageWindow(len(items), offset, limit)
+func resolveListPage(request mcp.CallToolRequest, tool string, filters map[string]string) (pageRequest, error) {
+	limit, cursor, err := parseListPage(request)
+	if err != nil {
+		return pageRequest{}, err
+	}
+	page := pageRequest{limit: limit, fingerprint: listFingerprint(tool, filters)}
+	if cursor == "" {
+		return page, nil
+	}
+	page.offset, err = decodeListCursor(cursor, page.fingerprint)
+	if err != nil {
+		return pageRequest{}, err
+	}
+	return page, nil
+}
+
+func applyListPage[T any](items []T, req pageRequest) listPage[T] {
+	start, end, hasMore := pageWindow(len(items), req.offset, req.limit)
 	pageItems := make([]T, end-start)
 	copy(pageItems, items[start:end])
 	page := listPage[T]{
@@ -207,7 +214,20 @@ func applyListPage[T any](items []T, limit, offset int, fingerprint string) list
 		HasMore: hasMore,
 	}
 	if hasMore {
-		page.NextCursor = encodeListCursor(end, fingerprint)
+		page.NextCursor = encodeListCursor(end, req.fingerprint)
 	}
 	return page
+}
+
+// pagedResult renders the requested page of items as a list tool result.
+func pagedResult[T any](items []T, req pageRequest, noun string) *mcp.CallToolResult {
+	return pageResult(applyListPage(items, req), noun)
+}
+
+func pageResult[T any](page listPage[T], noun string) *mcp.CallToolResult {
+	jsonBytes, err := json.MarshalIndent(page, "", "  ")
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err))
+	}
+	return mcp.NewToolResultText(foundText(noun, page.Count, page.Total, jsonBytes))
 }

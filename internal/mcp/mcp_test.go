@@ -33,7 +33,6 @@ import (
 	sreportalv1alpha1 "github.com/golgoth31/sreportal/api/v1alpha1"
 	domaindns "github.com/golgoth31/sreportal/internal/domain/dns"
 	domainimage "github.com/golgoth31/sreportal/internal/domain/image"
-	domainmetrics "github.com/golgoth31/sreportal/internal/domain/metrics"
 	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	domainrelease "github.com/golgoth31/sreportal/internal/domain/release"
 	dnsstore "github.com/golgoth31/sreportal/internal/readstore/dns"
@@ -170,8 +169,8 @@ var _ = Describe("MCP Server", func() {
 			dnsServer := newTestServer(Readers{FQDN: store, Portal: pStore})
 			Expect(dnsServer).NotTo(BeNil())
 			Expect(dnsServer.mcpServer).NotTo(BeNil())
-			Expect(dnsServer.fqdnReader).NotTo(BeNil())
-			Expect(dnsServer.portalReader).NotTo(BeNil())
+			Expect(dnsServer.readers.FQDN).NotTo(BeNil())
+			Expect(dnsServer.readers.Portal).NotTo(BeNil())
 		})
 	})
 
@@ -774,7 +773,7 @@ var _ = Describe("MCP Server", func() {
 				server := newTestServer(Readers{Metrics: reg})
 				Expect(server).NotTo(BeNil())
 				Expect(server.mcpServer).NotTo(BeNil())
-				Expect(server.metricsGatherer).NotTo(BeNil())
+				Expect(server.readers.Metrics).NotTo(BeNil())
 			})
 		})
 
@@ -801,9 +800,9 @@ var _ = Describe("MCP Server", func() {
 				Expect(text).To(ContainSubstring("1 metric family"))
 
 				page := decodeListPage(text)
-				families := make([]domainmetrics.MetricFamily, 0, len(page.Items))
+				families := make([]MetricFamilyResult, 0, len(page.Items))
 				for _, raw := range page.Items {
-					var family domainmetrics.MetricFamily
+					var family MetricFamilyResult
 					Expect(json.Unmarshal(raw, &family)).To(Succeed())
 					families = append(families, family)
 				}
@@ -897,7 +896,7 @@ var _ = Describe("MCP Server", func() {
 				server := newTestServer(Readers{Releases: store})
 				Expect(server).NotTo(BeNil())
 				Expect(server.mcpServer).NotTo(BeNil())
-				Expect(server.releaseReader).NotTo(BeNil())
+				Expect(server.readers.Releases).NotTo(BeNil())
 			})
 		})
 
@@ -957,7 +956,7 @@ var _ = Describe("MCP Server", func() {
 				s := newTestServer(Readers{Images: store})
 				Expect(s).NotTo(BeNil())
 				Expect(s.mcpServer).NotTo(BeNil())
-				Expect(s.imageReader).NotTo(BeNil())
+				Expect(s.readers.Images).NotTo(BeNil())
 			})
 		})
 

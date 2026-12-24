@@ -44,18 +44,8 @@ import (
 
 // Server is the unified SRE Portal MCP server.
 type Server struct {
-	mcpServer         *server.MCPServer
-	fqdnReader        domaindns.FQDNReader
-	portalReader      domainportal.PortalReader
-	alertReader       domainalertmanager.AlertmanagerReader
-	metricsGatherer   prometheus.Gatherer
-	releaseReader     domainrelease.ReleaseReader
-	flowReader        domainnetpol.FlowGraphReader
-	componentReader   domaincomponent.ComponentReader
-	maintenanceReader domainmaint.MaintenanceReader
-	incidentReader    domainincident.IncidentReader
-	imageReader       domainimage.ImageReader
-	scalerReader      domainscaler.Reader
+	mcpServer *server.MCPServer
+	readers   Readers
 }
 
 // Readers holds the read stores used by the MCP server. All are required.
@@ -128,19 +118,7 @@ func NewServer(r Readers) (*Server, error) {
 		return nil, fmt.Errorf("missing MCP readers: %s", strings.Join(names, ", "))
 	}
 
-	s := &Server{
-		fqdnReader:        r.FQDN,
-		portalReader:      r.Portal,
-		alertReader:       r.Alerts,
-		metricsGatherer:   r.Metrics,
-		releaseReader:     r.Releases,
-		flowReader:        r.Flows,
-		componentReader:   r.Components,
-		maintenanceReader: r.Maintenances,
-		incidentReader:    r.Incidents,
-		imageReader:       r.Images,
-		scalerReader:      r.Scalers,
-	}
+	s := &Server{readers: r}
 
 	hooks := &server.Hooks{}
 	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {

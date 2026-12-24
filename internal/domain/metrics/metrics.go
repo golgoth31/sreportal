@@ -17,7 +17,6 @@ limitations under the License.
 package metrics
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -31,43 +30,30 @@ const namespacePrefix = "sreportal_"
 
 // MetricFamily represents a group of metrics sharing a name, help text, and type.
 type MetricFamily struct {
-	Name    string   `json:"name"`
-	Help    string   `json:"help"`
-	Type    string   `json:"type"`
-	Metrics []Metric `json:"metrics"`
+	Name    string
+	Help    string
+	Type    string
+	Metrics []Metric
 }
 
 // Metric represents a single metric with its labels and value.
 type Metric struct {
-	Labels    map[string]string `json:"labels,omitempty"`
-	Value     float64           `json:"value"`
-	Histogram *HistogramValue   `json:"histogram,omitempty"`
+	Labels    map[string]string
+	Value     float64
+	Histogram *HistogramValue
 }
 
 // HistogramValue holds histogram-specific data.
 type HistogramValue struct {
-	SampleCount uint64            `json:"sample_count"`
-	SampleSum   float64           `json:"sample_sum"`
-	Buckets     []HistogramBucket `json:"buckets"`
+	SampleCount uint64
+	SampleSum   float64
+	Buckets     []HistogramBucket
 }
 
 // HistogramBucket represents a single histogram bucket.
 type HistogramBucket struct {
-	CumulativeCount uint64  `json:"cumulative_count"`
-	UpperBound      float64 `json:"upper_bound"`
-}
-
-// MarshalJSON writes an infinite upper bound as the string "+Inf", the spelling
-// Prometheus uses, because JSON numbers cannot represent infinity.
-func (b HistogramBucket) MarshalJSON() ([]byte, error) {
-	var upperBound any = b.UpperBound
-	if math.IsInf(b.UpperBound, 1) {
-		upperBound = "+Inf"
-	}
-	return json.Marshal(struct {
-		CumulativeCount uint64 `json:"cumulative_count"`
-		UpperBound      any    `json:"upper_bound"`
-	}{b.CumulativeCount, upperBound})
+	CumulativeCount uint64
+	UpperBound      float64
 }
 
 // Gather collects metrics from the given gatherer, filtering to sreportal_* metrics only.

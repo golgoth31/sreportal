@@ -18,10 +18,8 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 
 	"github.com/mark3labs/mcp-go/mcp"
 
@@ -59,7 +57,7 @@ func (s *Server) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequ
 	namespace := request.GetString("namespace", "")
 	group := request.GetString("group", "")
 
-	limit, offset, fingerprint, err := resolveListPage(request, "search_fqdns", map[string]string{
+	pageReq, err := resolveListPage(request, "search_fqdns", map[string]string{
 		"query":      query,
 		"source":     source,
 		"group":      group,
@@ -77,29 +75,18 @@ func (s *Server) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequ
 		Namespace: namespace,
 	}
 
-	views, err := s.fqdnReader.List(ctx, filters)
+	views, err := s.readers.FQDN.List(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list FQDNs: %v", err)), nil
 	}
 
-	// Apply group filter (not part of FQDNFilters since it's MCP-specific post-filter)
+	// Apply group filter (not part of FQDNFilters since it's MCP-specific post-filter).
+	// List returns one view per name and record type, already sorted.
 	var results []FQDNResult
-	// A name keeps one row per record type: an A record in sync must not hide an
-	// AAAA record that is not.
-	type recordKey struct{ name, recordType string }
-	seen := make(map[recordKey]bool)
-
 	for _, v := range views {
-		key := recordKey{v.Name, v.RecordType}
-		if seen[key] {
-			continue
-		}
-
 		if group != "" && !slices.Contains(v.Groups, group) {
 			continue
 		}
-
-		seen[key] = true
 
 		groupName := ""
 		if len(v.Groups) > 0 {
@@ -133,18 +120,5 @@ func (s *Server) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultText("No FQDNs found matching the search criteria."), nil
 	}
 
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Name != results[j].Name {
-			return results[i].Name < results[j].Name
-		}
-		return results[i].RecordType < results[j].RecordType
-	})
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("FQDN(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(results, pageReq, "FQDN(s)"), nil
 }

@@ -21,12 +21,7 @@ interface McpTool {
   filters: string[];
 }
 
-interface McpResource {
-  uri: string;
-  description: string;
-}
-
-interface McpPrompt {
+interface McpEntry {
   name: string;
   description: string;
 }
@@ -153,37 +148,37 @@ const MCP_TOOLS: McpTool[] = [
   },
 ];
 
-const MCP_RESOURCES: McpResource[] = [
+const MCP_RESOURCES: McpEntry[] = [
   {
-    uri: "sreportal://portals",
+    name: "sreportal://portals",
     description: "Portal index. Returns a JSON array of portals. The list_portals tool returns a paged object with items, total, count, and has_more.",
   },
   {
-    uri: "sreportal://portal/{portal}/status",
+    name: "sreportal://portal/{portal}/status",
     description:
       "Status snapshot for one portal: global_status, status_counts, components, unresolved incidents, and upcoming or in-progress maintenances. Each collection is capped at 50, with totals when truncated.",
   },
   {
-    uri: "sreportal://portal/{portal}/alerts",
+    name: "sreportal://portal/{portal}/alerts",
     description: "Active alerts snapshot for one portal, capped at 50 Alertmanager resources.",
   },
   {
-    uri: "sreportal://portal/{portal}/images",
+    name: "sreportal://portal/{portal}/images",
     description: "Image registry host summary for one portal, capped at 50 hosts.",
   },
   {
-    uri: "sreportal://portal/{portal}/scalers",
+    name: "sreportal://portal/{portal}/scalers",
     description:
       "Scaler cards for one portal, capped at 50 cards, with last_synced and sync_error, or a message when cloudScaler is off.",
   },
   {
-    uri: "sreportal://portal/{portal}/fqdn/{+fqdn}",
+    name: "sreportal://portal/{portal}/fqdn/{+fqdn}",
     description:
       "FQDN details for one name on one portal. Missing when that name is absent from the named portal.",
   },
 ];
 
-const MCP_PROMPTS: McpPrompt[] = [
+const MCP_PROMPTS: McpEntry[] = [
   {
     name: "portal_overview",
     description: "Status, firing alerts, and failing DNS for one portal.",
@@ -285,55 +280,34 @@ function McpToolsTable({ tools }: { tools: McpTool[] }) {
   );
 }
 
-function McpResourcesTable({ resources }: { resources: McpResource[] }) {
+function McpEntriesTable({
+  label,
+  labelClassName,
+  entries,
+}: {
+  label: string;
+  labelClassName: string;
+  entries: McpEntry[];
+}) {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="w-72">Resource</TableHead>
+          <TableHead className={labelClassName}>{label}</TableHead>
           <TableHead>Description</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {resources.map((resource) => (
-          <TableRow key={resource.uri}>
+        {entries.map((entry) => (
+          <TableRow key={entry.name}>
             <TableCell className="align-top">
               <code className="font-mono text-xs font-semibold text-primary">
-                {resource.uri}
+                {entry.name}
               </code>
             </TableCell>
             <TableCell>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                {resource.description}
-              </p>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-function McpPromptsTable({ prompts }: { prompts: McpPrompt[] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-48">Prompt</TableHead>
-          <TableHead>Description</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {prompts.map((prompt) => (
-          <TableRow key={prompt.name}>
-            <TableCell className="align-top">
-              <code className="font-mono text-xs font-semibold text-primary">
-                {prompt.name}
-              </code>
-            </TableCell>
-            <TableCell>
-              <p className="text-muted-foreground text-sm leading-relaxed">
-                {prompt.description}
+                {entry.description}
               </p>
             </TableCell>
           </TableRow>
@@ -355,7 +329,7 @@ export function McpPage() {
   const baseUrl = window.location.origin;
   const mcpUrl = sectionUrl(baseUrl, "/mcp");
 
-  const claudeDesktopConfig = JSON.stringify(
+  const mcpServersConfig = JSON.stringify(
     {
       mcpServers: {
         sreportal: {
@@ -369,19 +343,6 @@ export function McpPage() {
   );
 
   const claudeCodeCommand = `claude mcp add sreportal --transport http ${mcpUrl}`;
-
-  const cursorConfig = JSON.stringify(
-    {
-      mcpServers: {
-        sreportal: {
-          type: "http",
-          url: mcpUrl,
-        },
-      },
-    },
-    null,
-    2,
-  );
 
   return (
     <div className="max-w-3xl mx-auto py-8 px-4 space-y-8">
@@ -445,7 +406,11 @@ export function McpPage() {
             index is not capped.
           </p>
         </div>
-        <McpResourcesTable resources={MCP_RESOURCES} />
+        <McpEntriesTable
+          label="Resource"
+          labelClassName="w-72"
+          entries={MCP_RESOURCES}
+        />
       </section>
 
       <section className="space-y-4">
@@ -455,7 +420,11 @@ export function McpPage() {
             Each prompt is user-launched. Optional portal defaults to main.
           </p>
         </div>
-        <McpPromptsTable prompts={MCP_PROMPTS} />
+        <McpEntriesTable
+          label="Prompt"
+          labelClassName="w-48"
+          entries={MCP_PROMPTS}
+        />
       </section>
 
       <Separator />
@@ -472,7 +441,7 @@ export function McpPage() {
         </p>
         <CopyableCode
           id="claude-desktop-config"
-          value={claudeDesktopConfig}
+          value={mcpServersConfig}
           label="Claude Desktop config"
         />
       </section>
@@ -506,7 +475,7 @@ export function McpPage() {
         </p>
         <CopyableCode
           id="cursor-config"
-          value={cursorConfig}
+          value={mcpServersConfig}
           label="Cursor MCP config"
         />
       </section>

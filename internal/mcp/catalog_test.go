@@ -25,10 +25,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/prometheus/client_golang/prometheus"
-	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/golgoth31/sreportal/internal/metrics"
+	"github.com/golgoth31/sreportal/internal/webserver"
 )
 
 // catalogToolNames is the tools/list result, in order.
@@ -67,24 +67,7 @@ var _ = Describe("protocol eras", func() {
 	})
 
 	It("serves a legacy initialize handshake and the full catalog", func() {
-		initResp, initBody := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       1,
-			keyMethod:  methodInitialize,
-			keyParams: map[string]any{
-				keyProtocolVersion: protoLegacy,
-				keyClientInfo:      map[string]any{keyName: clientLegacy, keyVersion: clientVersion},
-				keyCapabilities:    map[string]any{},
-			},
-		}, nil)
-		defer closeHTTPBody(initResp)
-		Expect(initResp.StatusCode).To(Equal(http.StatusOK))
-		Expect(decodeJSONRPC(initBody)).To(HaveKey("result"))
-
-		headers := map[string]string{}
-		if sessionID := initResp.Header.Get("Mcp-Session-Id"); sessionID != "" {
-			headers["Mcp-Session-Id"] = sessionID
-		}
+		headers := initLegacy(httpServer.URL)
 
 		listResp, listBody := postJSONRPC(httpServer.URL, map[string]any{
 			keyJSONRPC: jsonrpc20,
@@ -139,25 +122,30 @@ var _ = Describe("legacy session gauge", func() {
 	})
 
 	It("labels sreportal after a legacy initialize", func() {
-		initResp, initBody := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       1,
-			keyMethod:  methodInitialize,
-			keyParams: map[string]any{
-				keyProtocolVersion: protoLegacy,
-				keyClientInfo:      map[string]any{keyName: clientLegacy, keyVersion: clientVersion},
-				keyCapabilities:    map[string]any{},
-			},
-		}, nil)
-		defer closeHTTPBody(initResp)
-		Expect(initResp.StatusCode).To(Equal(http.StatusOK))
-		Expect(decodeJSONRPC(initBody)).To(HaveKey("result"))
+		initLegacy(httpServer.URL)
 
-		series := sessionGaugeByServer()
-		Expect(series).To(HaveKey("sreportal"))
-		Expect(series["sreportal"]).To(BeNumerically(">=", 1))
-		Expect(series).NotTo(HaveKey("dns"))
-		Expect(series).NotTo(HaveKey("alerts"))
+		// The count comes first: WithLabelValues creates its series.
+		Expect(testutil.CollectAndCount(metrics.MCPSessionsActive)).To(Equal(1))
+		Expect(testutil.ToFloat64(metrics.MCPSessionsActive.WithLabelValues("sreportal"))).To(BeEquivalentTo(1))
+	})
+})
+
+var _ = Describe("mounted paths", func() {
+	It("serves the catalog on /mcp and every alias", func() {
+		web := webserver.New(webserver.Config{}, nil, nil, nil)
+		newTestServer(Readers{}).Mount(web.MountHandler)
+		httpServer := httptest.NewServer(web.Handler())
+		defer httpServer.Close()
+
+		// Written out on purpose: existing client configurations use these paths.
+		for _, path := range []string{
+			"/mcp", "/mcp/dns", "/mcp/alerts", "/mcp/metrics", "/mcp/releases",
+			"/mcp/netpol", "/mcp/status", "/mcp/image", "/mcp/scalers",
+		} {
+			resp, body := postModern(httpServer.URL+path, methodToolsList, nil)
+			closeHTTPBody(resp)
+			Expect(toolNames(decodeJSONRPC(body))).To(Equal(catalogToolNames), path)
+		}
 	})
 })
 
@@ -184,6 +172,29 @@ func postJSONRPC(url string, payload map[string]any, extraHeaders map[string]str
 	return resp, raw
 }
 
+// initLegacy runs the legacy handshake and returns the session headers.
+func initLegacy(url string) map[string]string {
+	resp, body := postJSONRPC(url, map[string]any{
+		keyJSONRPC: jsonrpc20,
+		"id":       1,
+		keyMethod:  methodInitialize,
+		keyParams: map[string]any{
+			keyProtocolVersion: protoLegacy,
+			keyClientInfo:      map[string]any{keyName: clientLegacy, keyVersion: clientVersion},
+			keyCapabilities:    map[string]any{},
+		},
+	}, nil)
+	defer closeHTTPBody(resp)
+	Expect(resp.StatusCode).To(Equal(http.StatusOK))
+	Expect(decodeJSONRPC(body)).To(HaveKey("result"))
+
+	headers := map[string]string{}
+	if sessionID := resp.Header.Get("Mcp-Session-Id"); sessionID != "" {
+		headers["Mcp-Session-Id"] = sessionID
+	}
+	return headers
+}
+
 func postModern(url, method string, params map[string]any) (*http.Response, []byte) {
 	if params == nil {
 		params = map[string]any{}
@@ -197,8 +208,10 @@ func postModern(url, method string, params map[string]any) (*http.Response, []by
 		headerProtocolVersion: protoModern,
 		headerMcpMethod:       method,
 	}
-	if name, ok := params[keyName].(string); ok && name != "" {
-		headers["Mcp-Name"] = name
+	for _, key := range []string{keyName, keyURI} {
+		if name, ok := params[key].(string); ok && name != "" {
+			headers["Mcp-Name"] = name
+		}
 	}
 	return postJSONRPC(url, map[string]any{
 		keyJSONRPC: jsonrpc20,
@@ -225,24 +238,4 @@ func toolNames(message map[string]any) []string {
 		names = append(names, tool[keyName].(string))
 	}
 	return names
-}
-
-func sessionGaugeByServer() map[string]float64 {
-	ch := make(chan prometheus.Metric, 8)
-	go func() {
-		metrics.MCPSessionsActive.Collect(ch)
-		close(ch)
-	}()
-
-	series := map[string]float64{}
-	for metric := range ch {
-		var pb dto.Metric
-		Expect(metric.Write(&pb)).To(Succeed())
-		for _, label := range pb.GetLabel() {
-			if label.GetName() == "server" {
-				series[label.GetValue()] = pb.GetGauge().GetValue()
-			}
-		}
-	}
-	return series
 }

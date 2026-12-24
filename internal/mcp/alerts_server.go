@@ -18,7 +18,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -106,7 +105,7 @@ func (s *Server) handleListAlerts(ctx context.Context, request mcp.CallToolReque
 	search := request.GetString("search", "")
 	stateFilter := request.GetString("state", "")
 
-	limit, offset, fingerprint, err := resolveListPage(request, "list_alerts", map[string]string{
+	pageReq, err := resolveListPage(request, "list_alerts", map[string]string{
 		argPortal:    portal,
 		argNamespace: namespace,
 		argSearch:    search,
@@ -121,7 +120,7 @@ func (s *Server) handleListAlerts(ctx context.Context, request mcp.CallToolReque
 		Namespace: namespace,
 	}
 
-	views, err := s.alertReader.List(ctx, filters)
+	views, err := s.readers.Alerts.List(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list Alertmanager resources: %v", err)), nil
 	}
@@ -136,14 +135,7 @@ func (s *Server) handleListAlerts(ctx context.Context, request mcp.CallToolReque
 		return mcp.NewToolResultText("No Alertmanager resources or alerts found matching the criteria."), nil
 	}
 
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("Alertmanager resource(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(results, pageReq, "Alertmanager resource(s)"), nil
 }
 
 func matchesAlertSearch(a domainalertmanager.AlertView, searchLower string) bool {

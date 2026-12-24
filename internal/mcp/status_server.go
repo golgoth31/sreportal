@@ -27,11 +27,6 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-const (
-	statusOperational = "operational"
-	statusUnknown     = "unknown"
-)
-
 func (s *Server) registerStatusTools() {
 	s.mcpServer.AddTool(
 		readOnlyTool("list_components", "List components",
@@ -134,7 +129,7 @@ type IncidentResult struct {
 func (s *Server) handleListComponents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	group := request.GetString("group", "")
-	limit, offset, fingerprint, err := resolveListPage(request, "list_components", map[string]string{
+	pageReq, err := resolveListPage(request, "list_components", map[string]string{
 		argPortal: portal,
 		"group":   group,
 	})
@@ -147,7 +142,7 @@ func (s *Server) handleListComponents(ctx context.Context, request mcp.CallToolR
 		Group:     group,
 	}
 
-	views, err := s.componentReader.List(ctx, opts)
+	views, err := s.readers.Components.List(ctx, opts)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list components: %v", err)), nil
 	}
@@ -157,20 +152,13 @@ func (s *Server) handleListComponents(ctx context.Context, request mcp.CallToolR
 	}
 
 	results := componentResultsFromViews(views)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("component(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(results, pageReq, "component(s)"), nil
 }
 
 func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	phase := request.GetString("phase", "")
-	limit, offset, fingerprint, err := resolveListPage(request, "list_maintenances", map[string]string{
+	pageReq, err := resolveListPage(request, "list_maintenances", map[string]string{
 		argPortal: portal,
 		"phase":   phase,
 	})
@@ -183,7 +171,7 @@ func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToo
 		Phase:     domainmaint.MaintenancePhase(phase),
 	}
 
-	views, err := s.maintenanceReader.List(ctx, opts)
+	views, err := s.readers.Maintenances.List(ctx, opts)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list maintenances: %v", err)), nil
 	}
@@ -193,20 +181,13 @@ func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToo
 	}
 
 	results := maintenanceResultsFromViews(views)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("maintenance(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(results, pageReq, "maintenance(s)"), nil
 }
 
 func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	phase := request.GetString("phase", "")
-	limit, offset, fingerprint, err := resolveListPage(request, "list_incidents", map[string]string{
+	pageReq, err := resolveListPage(request, "list_incidents", map[string]string{
 		argPortal: portal,
 		"phase":   phase,
 	})
@@ -219,7 +200,7 @@ func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRe
 		Phase:     domainincident.IncidentPhase(phase),
 	}
 
-	views, err := s.incidentReader.List(ctx, opts)
+	views, err := s.readers.Incidents.List(ctx, opts)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list incidents: %v", err)), nil
 	}
@@ -229,20 +210,13 @@ func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRe
 	}
 
 	results := incidentResultsFromViews(views)
-	page := applyListPage(results, limit, offset, fingerprint)
-
-	jsonBytes, err := json.MarshalIndent(page, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(foundText("incident(s)", page.Count, page.Total, jsonBytes)), nil
+	return pagedResult(results, pageReq, "incident(s)"), nil
 }
 
 func (s *Server) handleGetPlatformStatus(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 
-	views, err := s.componentReader.List(ctx, domaincomponent.ListOptions{PortalRef: portal})
+	views, err := s.readers.Components.List(ctx, domaincomponent.ListOptions{PortalRef: portal})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list components: %v", err)), nil
 	}
@@ -257,11 +231,10 @@ func (s *Server) handleGetPlatformStatus(ctx context.Context, request mcp.CallTo
 		GlobalStatus    string         `json:"global_status"`
 	}
 
-	statusCounts, global := summarizeComponentStatus(views, false)
 	summary := statusSummary{
 		TotalComponents: len(views),
-		StatusCounts:    statusCounts,
-		GlobalStatus:    global,
+		StatusCounts:    componentStatusCounts(views),
+		GlobalStatus:    string(domaincomponent.ComputeGlobalStatus(views)),
 	}
 
 	jsonBytes, err := json.MarshalIndent(summary, "", "  ")

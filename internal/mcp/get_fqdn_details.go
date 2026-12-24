@@ -51,10 +51,10 @@ func (s *Server) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolR
 	}
 
 	// Normalize the FQDN for lookup
-	fqdnNormalized := strings.ToLower(strings.TrimSuffix(fqdn, "."))
+	fqdnNormalized := normalizeFQDN(fqdn)
 
 	// Try to find via the reader (empty recordType matches first hit)
-	view, err := s.fqdnReader.Get(ctx, fqdnNormalized, "")
+	view, err := s.readers.FQDN.Get(ctx, fqdnNormalized, "")
 	if err != nil {
 		if errors.Is(err, domaindns.ErrFQDNNotFound) {
 			return mcp.NewToolResultText(fmt.Sprintf("FQDN '%s' not found.", fqdn)), nil
@@ -70,4 +70,8 @@ func (s *Server) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolR
 	}
 
 	return mcp.NewToolResultText(fmt.Sprintf("FQDN details for '%s':\n\n%s", fqdn, string(jsonBytes))), nil
+}
+
+func normalizeFQDN(name string) string {
+	return strings.ToLower(strings.TrimSuffix(name, "."))
 }

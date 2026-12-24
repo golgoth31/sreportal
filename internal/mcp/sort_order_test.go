@@ -19,6 +19,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -39,7 +40,7 @@ import (
 	netpolstore "github.com/golgoth31/sreportal/internal/readstore/netpol"
 	portalstore "github.com/golgoth31/sreportal/internal/readstore/portal"
 	releasestore "github.com/golgoth31/sreportal/internal/readstore/release"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 )
 
 const (
@@ -52,13 +53,20 @@ const (
 )
 
 func collectPagedKeys(
-	call func(cursor string) (*mcp.CallToolResult, error),
+	handler server.ToolHandlerFunc,
+	tool string,
+	filters map[string]any,
 	keyOf func(raw json.RawMessage) string,
 ) []string {
 	var keys []string
 	cursor := ""
 	for {
-		result, err := call(cursor)
+		args := map[string]any{keyLimit: 1}
+		maps.Copy(args, filters)
+		if cursor != "" {
+			args[keyCursor] = cursor
+		}
+		result, err := handler(context.Background(), newCallToolRequest(tool, args))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(isErrorResult(result)).To(BeFalse(), extractTextContent(result))
 		page := decodeListPage(extractTextContent(result))
@@ -117,13 +125,7 @@ var _ = Describe("tied sort keys", func() {
 		want := []string{portalMain + "/" + keyAPI, portalProd + "/" + keyAPI}
 		var first []string
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListComponents(ctx, newCallToolRequest(toolListComponents, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListComponents, toolListComponents, nil, func(raw json.RawMessage) string {
 				return jsonField(raw, "portal_ref") + "/" + jsonField(raw, "name")
 			})
 			Expect(got).To(Equal(want))
@@ -156,13 +158,7 @@ var _ = Describe("tied sort keys", func() {
 
 		want := []string{portalMain + "/" + keyAPI, portalProd + "/" + keyAPI}
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListIncidents(ctx, newCallToolRequest(toolListIncidents, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListIncidents, toolListIncidents, nil, func(raw json.RawMessage) string {
 				return jsonField(raw, "portal_ref") + "/" + jsonField(raw, "name")
 			})
 			Expect(got).To(Equal(want))
@@ -191,13 +187,7 @@ var _ = Describe("tied sort keys", func() {
 
 		want := []string{portalMain + "/" + keyAPI, portalProd + "/" + keyAPI}
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListMaintenances(ctx, newCallToolRequest(toolListMaintenances, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListMaintenances, toolListMaintenances, nil, func(raw json.RawMessage) string {
 				return jsonField(raw, "portal_ref") + "/" + jsonField(raw, "name")
 			})
 			Expect(got).To(Equal(want))
@@ -219,13 +209,7 @@ var _ = Describe("tied sort keys", func() {
 
 		want := []string{"Gcp/tied-web", kindK8s + "/tied-web"}
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1, keyPortal: portalMain}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListScalers(ctx, newCallToolRequest(toolListScalers, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListScalers, toolListScalers, map[string]any{keyPortal: portalMain}, func(raw json.RawMessage) string {
 				return jsonField(raw, "kind") + "/" + jsonField(raw, "name")
 			})
 			Expect(got).To(Equal(want))
@@ -261,13 +245,7 @@ var _ = Describe("tied sort keys", func() {
 
 		want := []string{"main.example/api:v9.9.9", "prod.example/api:v9.9.9"}
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListImages(ctx, newCallToolRequest(toolListImages, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListImages, toolListImages, nil, func(raw json.RawMessage) string {
 				return jsonField(raw, "original_image")
 			})
 			Expect(got).To(Equal(want))
@@ -324,13 +302,7 @@ var _ = Describe("tied sort keys", func() {
 
 		want := []string{"ns-a", "ns-b"}
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListPortals(ctx, newCallToolRequest(toolListPortals, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListPortals, toolListPortals, nil, func(raw json.RawMessage) string {
 				return jsonField(raw, "namespace")
 			})
 			Expect(got).To(Equal(want))
@@ -365,13 +337,7 @@ var _ = Describe("tied sort keys", func() {
 
 		want := []string{"rollback/v0.9.0", "tied-deploy/v1.0.0"}
 		for range 12 {
-			got := collectPagedKeys(func(cursor string) (*mcp.CallToolResult, error) {
-				args := map[string]any{keyLimit: 1, keyPortal: portalMain, keyDay: day20260321}
-				if cursor != "" {
-					args[keyCursor] = cursor
-				}
-				return server.handleListReleases(ctx, newCallToolRequest(toolListReleases, args))
-			}, func(raw json.RawMessage) string {
+			got := collectPagedKeys(server.handleListReleases, toolListReleases, map[string]any{keyPortal: portalMain, keyDay: day20260321}, func(raw json.RawMessage) string {
 				return jsonField(raw, "type") + "/" + jsonField(raw, "version")
 			})
 			Expect(got).To(Equal(want))

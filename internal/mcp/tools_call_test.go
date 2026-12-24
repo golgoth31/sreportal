@@ -21,13 +21,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/onsi/gomega"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
@@ -53,7 +52,6 @@ import (
 	portalstore "github.com/golgoth31/sreportal/internal/readstore/portal"
 	releasestore "github.com/golgoth31/sreportal/internal/readstore/release"
 	scalerstore "github.com/golgoth31/sreportal/internal/readstore/scaler"
-	"github.com/golgoth31/sreportal/internal/webserver"
 )
 
 // seededReaders holds one distinguishable object per domain on main, and a
@@ -127,11 +125,11 @@ func seededReaders(t *testing.T) Readers {
 
 	components := componentstore.NewComponentStore()
 	require.NoError(t, components.Replace(ctx, "default/components", []domaincomponent.ComponentView{
-		{Name: compOK, Group: groupCore, PortalRef: portalMain, ComputedStatus: statusOperational},
+		{Name: compOK, Group: groupCore, PortalRef: portalMain, ComputedStatus: domaincomponent.StatusOperational},
 		{Name: "comp-down", Group: groupEdge, PortalRef: portalMain, ComputedStatus: "major_outage",
 			DailyWorstStatus: []domaincomponent.DailyStatus{{Date: day20260321, WorstStatus: "major_outage"}}},
 		{Name: "comp-declared", Group: groupEdge, PortalRef: portalMain, DeclaredStatus: "degraded"},
-		{Name: "comp-prod", Group: groupCore, PortalRef: portalProd, ComputedStatus: statusOperational},
+		{Name: "comp-prod", Group: groupCore, PortalRef: portalProd, ComputedStatus: domaincomponent.StatusOperational},
 	}))
 
 	incidents := incidentstore.NewIncidentStore()
@@ -293,6 +291,7 @@ func TestListMetricsWithHistogram(t *testing.T) {
 
 	page := decodeListPageT(t, callTool(t, newTestServer(Readers{Metrics: registry}), toolListMetrics, nil))
 	require.Len(t, page.Items, 1)
+	require.Contains(t, string(page.Items[0]), `"upper_bound": 0.5`)
 	require.Contains(t, string(page.Items[0]), `"upper_bound": "+Inf"`)
 }
 
@@ -405,52 +404,6 @@ func TestNewServerRejectsMissingReaders(t *testing.T) {
 	readers.Images = nil
 	_, err = NewServer(readers)
 	require.EqualError(t, err, "missing MCP readers: Images")
-}
-
-func TestMountServesCatalogOnEveryPath(t *testing.T) {
-	web := webserver.New(webserver.Config{}, nil, nil, nil)
-	newTestServer(Readers{}).Mount(web.MountHandler)
-	httpServer := httptest.NewServer(web.Handler())
-	defer httpServer.Close()
-
-	// Written out on purpose: existing client configurations use these paths.
-	for _, path := range []string{
-		"/mcp", "/mcp/dns", "/mcp/alerts", "/mcp/metrics", "/mcp/releases",
-		"/mcp/netpol", "/mcp/status", "/mcp/image", "/mcp/scalers",
-	} {
-		body, err := json.Marshal(map[string]any{
-			keyJSONRPC: jsonrpc20, "id": 1, keyMethod: methodToolsList,
-			keyParams: map[string]any{keyMeta: map[string]any{
-				metaProtocolVersion:    protoModern,
-				metaClientInfo:         map[string]any{keyName: clientModern, keyVersion: clientVersion},
-				metaClientCapabilities: map[string]any{},
-			}},
-		})
-		require.NoError(t, err)
-		req, err := http.NewRequest(http.MethodPost, httpServer.URL+path, strings.NewReader(string(body)))
-		require.NoError(t, err)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set(headerProtocolVersion, protoModern)
-		req.Header.Set(headerMcpMethod, methodToolsList)
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		var message struct {
-			Result struct {
-				Tools []struct {
-					Name string `json:"name"`
-				} `json:"tools"`
-			} `json:"result"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&message)
-		require.NoError(t, resp.Body.Close())
-		require.NoError(t, err, path)
-		names := make([]string, 0, len(message.Result.Tools))
-		for _, tool := range message.Result.Tools {
-			names = append(names, tool.Name)
-		}
-		require.Equal(t, catalogToolNames, names, path)
-	}
 }
 
 func readResourceT(t *testing.T, s *Server, uri string) (string, *mcp.JSONRPCError) {
@@ -606,6 +559,7 @@ func TestReaderErrorsAreReportedAndCounted(t *testing.T) {
 }
 
 func TestPromptErrorsAreCounted(t *testing.T) {
+	gomega.RegisterTestingT(t)
 	s := newTestServer(Readers{})
 	failures := metrics.MCPPromptGetErrorsTotal.WithLabelValues("sreportal", "firing_alerts")
 	before := testutil.ToFloat64(failures)

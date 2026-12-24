@@ -23,7 +23,7 @@ import (
 	"fmt"
 	"time"
 
-	portalctrl "github.com/golgoth31/sreportal/internal/controller/portal/chain"
+	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -40,14 +40,10 @@ type ReleaseEntryResult struct {
 
 // ListReleasesResult represents the list_releases response.
 type ListReleasesResult struct {
-	Day         string               `json:"day"`
-	Items       []ReleaseEntryResult `json:"items"`
-	PreviousDay string               `json:"previous_day,omitempty"`
-	NextDay     string               `json:"next_day,omitempty"`
-	Total       int                  `json:"total"`
-	Count       int                  `json:"count"`
-	HasMore     bool                 `json:"has_more"`
-	NextCursor  string               `json:"next_cursor,omitempty"`
+	Day         string `json:"day"`
+	PreviousDay string `json:"previous_day,omitempty"`
+	NextDay     string `json:"next_day,omitempty"`
+	listPage[ReleaseEntryResult]
 }
 
 func (s *Server) registerReleasesTools() {
@@ -74,27 +70,26 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 	dayOmitted := day == ""
 	portal := request.GetString("portal", "")
 	if portal == "" {
-		portal = portalctrl.MainPortalName
+		portal = domainportal.MainPortalName
 	}
 
-	limit, _, err := parseListPage(request)
-	if err != nil {
+	if _, _, err := parseListPage(request); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
+	days, err := s.readers.Releases.ListDays(ctx, portal)
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("failed to list days: %v", err)), nil
+	}
 	// If no day specified, use the latest
 	if dayOmitted {
-		days, err := s.releaseReader.ListDays(ctx, portal)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("failed to list days: %v", err)), nil
-		}
 		if len(days) == 0 {
 			return mcp.NewToolResultText("No releases found."), nil
 		}
 		day = days[len(days)-1]
 	}
 
-	_, offset, fingerprint, err := resolveListPage(request, "list_releases", map[string]string{
+	pageReq, err := resolveListPage(request, "list_releases", map[string]string{
 		argPortal: portal,
 		"day":     day,
 	})
@@ -107,18 +102,13 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	entries, err := s.releaseReader.ListEntries(ctx, day, portal)
+	entries, err := s.readers.Releases.ListEntries(ctx, day, portal)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list releases for day %s: %v", day, err)), nil
 	}
 	sortReleaseEntries(entries)
 
 	// Get day navigation
-	days, err := s.releaseReader.ListDays(ctx, portal)
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to list days: %v", err)), nil
-	}
-
 	var prevDay, nextDay string
 	for i, d := range days {
 		if d == day {
@@ -145,16 +135,11 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 		})
 	}
 
-	page := applyListPage(results, limit, offset, fingerprint)
 	resp := ListReleasesResult{
 		Day:         day,
-		Items:       page.Items,
 		PreviousDay: prevDay,
 		NextDay:     nextDay,
-		Total:       page.Total,
-		Count:       page.Count,
-		HasMore:     page.HasMore,
-		NextCursor:  page.NextCursor,
+		listPage:    applyListPage(results, pageReq),
 	}
 
 	jsonBytes, err := json.MarshalIndent(resp, "", "  ")
@@ -162,5 +147,5 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Releases for %s. %s", day, foundText("release(s)", page.Count, page.Total, jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Releases for %s. %s", day, foundText("release(s)", resp.Count, resp.Total, jsonBytes))), nil
 }

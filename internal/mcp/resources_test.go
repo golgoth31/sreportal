@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"time"
@@ -375,107 +374,25 @@ var _ = Describe("portal resources", func() {
 		Expect(err).To(MatchError(server.ErrResourceNotFound))
 	})
 
-	It("returns era-specific codes for a missing matched FQDN resource", func() {
-		httpServer := httptest.NewServer(s.Handler())
-		defer httpServer.Close()
+	DescribeTable("returns era-specific codes for a missing resource",
+		func(uri string) {
+			httpServer := httptest.NewServer(s.Handler())
+			defer httpServer.Close()
 
-		missingURI := "sreportal://portal/main/fqdn/missing.example.com"
-		modernResp, modernBody := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       1,
-			keyMethod:  methodResourcesRead,
-			keyParams: map[string]any{
-				keyURI: missingURI,
-				keyMeta: map[string]any{
-					metaProtocolVersion:    protoModern,
-					metaClientInfo:         map[string]any{keyName: clientModern, keyVersion: clientVersion},
-					metaClientCapabilities: map[string]any{},
-				},
-			},
-		}, map[string]string{
-			headerProtocolVersion: protoModern,
-			headerMcpMethod:       methodResourcesRead,
-			"Mcp-Name":            missingURI,
-		})
-		defer closeHTTPBody(modernResp)
-		Expect(jsonRPCErrorCode(modernBody)).To(BeEquivalentTo(-32602))
+			modernResp, modernBody := postModern(httpServer.URL, methodResourcesRead, map[string]any{keyURI: uri})
+			defer closeHTTPBody(modernResp)
+			Expect(jsonRPCErrorCode(modernBody)).To(BeEquivalentTo(-32602))
 
-		initResp, _ := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       1,
-			keyMethod:  methodInitialize,
-			keyParams: map[string]any{
-				keyProtocolVersion: protoLegacy,
-				keyClientInfo:      map[string]any{keyName: clientLegacy, keyVersion: clientVersion},
-				keyCapabilities:    map[string]any{},
-			},
-		}, nil)
-		defer closeHTTPBody(initResp)
-		Expect(initResp.StatusCode).To(Equal(http.StatusOK))
-
-		headers := map[string]string{}
-		if sessionID := initResp.Header.Get("Mcp-Session-Id"); sessionID != "" {
-			headers["Mcp-Session-Id"] = sessionID
-		}
-		legacyResp, legacyBody := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       2,
-			keyMethod:  methodResourcesRead,
-			keyParams:  map[string]any{keyURI: missingURI},
-		}, headers)
-		defer closeHTTPBody(legacyResp)
-		Expect(jsonRPCErrorCode(legacyBody)).To(BeEquivalentTo(-32002))
-	})
-
-	It("returns era-specific codes for an unknown resource URI", func() {
-		httpServer := httptest.NewServer(s.Handler())
-		defer httpServer.Close()
-
-		unknownURI := "sreportal://missing"
-		modernResp, modernBody := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       1,
-			keyMethod:  methodResourcesRead,
-			keyParams: map[string]any{
-				keyURI: unknownURI,
-				keyMeta: map[string]any{
-					metaProtocolVersion:    protoModern,
-					metaClientInfo:         map[string]any{keyName: clientModern, keyVersion: clientVersion},
-					metaClientCapabilities: map[string]any{},
-				},
-			},
-		}, map[string]string{
-			headerProtocolVersion: protoModern,
-			headerMcpMethod:       methodResourcesRead,
-			"Mcp-Name":            unknownURI,
-		})
-		defer closeHTTPBody(modernResp)
-		Expect(jsonRPCErrorCode(modernBody)).To(BeEquivalentTo(-32602))
-
-		initResp, _ := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       1,
-			keyMethod:  methodInitialize,
-			keyParams: map[string]any{
-				keyProtocolVersion: protoLegacy,
-				keyClientInfo:      map[string]any{keyName: clientLegacy, keyVersion: clientVersion},
-				keyCapabilities:    map[string]any{},
-			},
-		}, nil)
-		defer closeHTTPBody(initResp)
-		Expect(initResp.StatusCode).To(Equal(http.StatusOK))
-
-		headers := map[string]string{}
-		if sessionID := initResp.Header.Get("Mcp-Session-Id"); sessionID != "" {
-			headers["Mcp-Session-Id"] = sessionID
-		}
-		legacyResp, legacyBody := postJSONRPC(httpServer.URL, map[string]any{
-			keyJSONRPC: jsonrpc20,
-			"id":       2,
-			keyMethod:  methodResourcesRead,
-			keyParams:  map[string]any{keyURI: unknownURI},
-		}, headers)
-		defer closeHTTPBody(legacyResp)
-		Expect(jsonRPCErrorCode(legacyBody)).To(BeEquivalentTo(-32002))
-	})
+			legacyResp, legacyBody := postJSONRPC(httpServer.URL, map[string]any{
+				keyJSONRPC: jsonrpc20,
+				"id":       2,
+				keyMethod:  methodResourcesRead,
+				keyParams:  map[string]any{keyURI: uri},
+			}, initLegacy(httpServer.URL))
+			defer closeHTTPBody(legacyResp)
+			Expect(jsonRPCErrorCode(legacyBody)).To(BeEquivalentTo(-32002))
+		},
+		Entry("matched template", "sreportal://portal/main/fqdn/missing.example.com"),
+		Entry("unknown URI", "sreportal://missing"),
+	)
 })

@@ -102,12 +102,12 @@ func flowEdgeToMCPResult(e domainnetpol.FlowEdge) netpolEdgeResult {
 func (s *Server) loadGraph(ctx context.Context, portal string) (map[string]netpolNodeResult, map[string]netpolEdgeResult, error) {
 	filters := domainnetpol.FlowGraphFilters{Portal: portal}
 
-	nodes, err := s.flowReader.ListNodes(ctx, filters)
+	nodes, err := s.readers.Flows.ListNodes(ctx, filters)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list nodes: %w", err)
 	}
 
-	edges, err := s.flowReader.ListEdges(ctx, filters)
+	edges, err := s.readers.Flows.ListEdges(ctx, filters)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list edges: %w", err)
 	}
@@ -169,7 +169,7 @@ func (s *Server) handleListFlows(ctx context.Context, request mcp.CallToolReques
 	namespace := request.GetString("namespace", "")
 	search := request.GetString("search", "")
 
-	limit, offset, fingerprint, err := resolveListPage(request, "list_network_flows", map[string]string{
+	pageReq, err := resolveListPage(request, "list_network_flows", map[string]string{
 		argPortal:    portal,
 		argNamespace: namespace,
 		argSearch:    search,
@@ -184,12 +184,12 @@ func (s *Server) handleListFlows(ctx context.Context, request mcp.CallToolReques
 		Search:    search,
 	}
 
-	nodes, err := s.flowReader.ListNodes(ctx, filters)
+	nodes, err := s.readers.Flows.ListNodes(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	edges, err := s.flowReader.ListEdges(ctx, filters)
+	edges, err := s.readers.Flows.ListEdges(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -206,7 +206,7 @@ func (s *Server) handleListFlows(ctx context.Context, request mcp.CallToolReques
 	}
 
 	sortedEdges := mcpSortedEdges(edgeMap)
-	page := applyListPage(sortedEdges, limit, offset, fingerprint)
+	page := applyListPage(sortedEdges, pageReq)
 
 	touched := make(map[string]netpolNodeResult)
 	for _, edge := range page.Items {
