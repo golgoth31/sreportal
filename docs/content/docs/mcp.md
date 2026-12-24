@@ -3,109 +3,89 @@ title: MCP Server
 weight: 6
 ---
 
-SRE Portal includes built-in [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers that let AI assistants query DNS records and alerts.
+SRE Portal includes one built-in [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server named `sreportal`. AI assistants use it to query DNS, portals, alerts, metrics, releases, network flows, status, images, and scalers.
 
-## Endpoints
+## Endpoint
 
-Several MCP servers are mounted on the same port as the web UI (8090 by default). All use **Streamable HTTP** transport.
+The server is mounted on the same port as the web UI (8090 by default) and uses **Streamable HTTP** transport. MCP must be enabled with `--enable-mcp` (disabled by default). `stdio` serves the same server.
 
-| Endpoint | Description |
-|----------|-------------|
-| `/mcp` | DNS and portal tools (same as `/mcp/dns`; kept for backward compatibility) |
-| `/mcp/dns` | DNS and portal tools |
-| `/mcp/alerts` | Alertmanager alerts tools |
-| `/mcp/metrics` | Prometheus metrics tools |
-| `/mcp/releases` | Release tracking tools |
-| `/mcp/netpol` | Network flow tools |
-| `/mcp/image` | Image inventory tools |
-| `/mcp/scalers` | KubeCloudScaler schedule tools |
+Setup URL: `http://<sreportal-host>:8090/mcp`.
 
-Base URL: `http://<sreportal-host>:8090`.
+The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients.
+
+These alias paths serve the same server and the same catalog. They exist so existing client configs keep working:
+
+| Alias | Role |
+|-------|------|
+| `/mcp/dns` | Compatibility URL for the same `sreportal` server |
+| `/mcp/alerts` | Compatibility URL for the same `sreportal` server |
+| `/mcp/metrics` | Compatibility URL for the same `sreportal` server |
+| `/mcp/releases` | Compatibility URL for the same `sreportal` server |
+| `/mcp/netpol` | Compatibility URL for the same `sreportal` server |
+| `/mcp/status` | Compatibility URL for the same `sreportal` server |
+| `/mcp/image` | Compatibility URL for the same `sreportal` server |
+| `/mcp/scalers` | Compatibility URL for the same `sreportal` server |
 
 ## Available Tools
 
-### DNS / Portals (at `/mcp` and `/mcp/dns`)
+List tools take `limit` (integer, default 50, max 200) and `cursor` (opaque string from the previous page). Omitting `limit` returns 50 items. Follow `next_cursor` while `has_more` is true. Detail tools stay unpaged: `get_fqdn_details`, `get_service_flows`, and `get_platform_status`.
+
+`list_network_flows` pages edges and returns the nodes those edges touch, so each page is a usable subgraph. `total` and `total_edges` count every matching edge; `total_nodes` counts only the nodes on the current page. A node without a matching edge is omitted, and a `namespace` filter drops flows to other namespaces. Use `get_service_flows` to inspect one service.
+
+`search_fqdns` returns one row per name and record type. When you follow `next_cursor` on `list_releases`, pass the `day` returned with the first page.
 
 | Tool | Description | Parameters |
 |------|-------------|------------|
-| `search_fqdns` | Search for FQDNs matching criteria | `query`, `source`, `group`, `portal`, `namespace` |
-| `list_portals` | List all available portals | _(none)_ |
+| `list_portals` | List all available portals | `limit`, `cursor` |
+| `search_fqdns` | Search for FQDNs matching criteria | `query`, `source`, `group`, `portal`, `namespace`, `limit`, `cursor` |
 | `get_fqdn_details` | Get detailed info about a specific FQDN | `fqdn` (required) |
+| `list_alerts` | List Alertmanager resources with their alerts, in every state unless `state` is set | `portal`, `namespace`, `search`, `state`, `limit`, `cursor` |
+| `list_metrics` | List Prometheus metrics from the operator's metrics registry. The last histogram bucket has `upper_bound` set to the string `"+Inf"` | `subsystem`, `search`, `limit`, `cursor` |
+| `list_releases` | List release entries for a day. Response includes `previous_day` and `next_day` | `day` (optional, YYYY-MM-DD; defaults to the latest day with data), `portal` (defaults to `main`), `limit`, `cursor` |
+| `list_network_flows` | List network flows (nodes and directional edges) between services, databases, crons, and external endpoints | `portal`, `namespace`, `search`, `limit`, `cursor` |
+| `get_service_flows` | Get incoming and outgoing flows for a specific service | `service` (required), `portal` (optional) |
+| `list_components` | List platform components with operational status | `portal`, `group`, `limit`, `cursor` |
+| `list_maintenances` | List maintenance windows | `portal`, `phase`, `limit`, `cursor` |
+| `list_incidents` | List incidents | `portal`, `phase`, `limit`, `cursor` |
+| `get_platform_status` | Aggregated platform health summary with status counts | `portal` (optional) |
+| `list_images` | List container images discovered by ImageInventory resources | `portal`, `search`, `registry`, `tag_type`, `limit`, `cursor` |
+| `list_upgrades` | List images with a newer semver available on the origin registry | `portal`, `host`, `limit`, `cursor` |
+| `list_mutations` | List images whose runtime form differs from the workload template | `portal`, `host`, `change_type`, `limit`, `cursor` |
+| `image_summary` | Aggregated counts per registry host for a portal | `portal`, `limit`, `cursor` |
+| `summary` | Compatibility name for `image_summary`. Same handler and pagination | `portal`, `limit`, `cursor` |
+| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards for a portal. Returns a disabled-feature message when `cloudScaler` is off | `portal` (defaults to `main`), `search`, `kind`, `failing_only`, `limit`, `cursor` |
 
-### Alerts (at `/mcp/alerts`)
+## Resources
 
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `list_alerts` | List Alertmanager resources and their active alerts (optionally filtered by portal, search, state) | `portal`, `search`, `state` (optional) |
+`resources/list` returns `sreportal://portals`. Templates are discovered through `resources/templates/list`. MIME type is `application/json`. `alerts`, `images`, and `scalers` return the first 50 `items`, plus `truncated: true` and `total` when more exist. `status` caps components, incidents, and maintenances at 50 each, and returns `truncated: true` with a `totals` map. `sreportal://portals` is not capped.
 
-### Metrics (at `/mcp/metrics`)
+| URI | Description |
+|-----|-------------|
+| `sreportal://portals` | Portal index. Returns a JSON array of portals. The `list_portals` tool returns a paged object with `items`, `total`, `count`, and `has_more` |
+| `sreportal://portal/{portal}/status` | Status snapshot: `global_status`, `status_counts`, components, unresolved incidents, and upcoming or in-progress maintenances |
+| `sreportal://portal/{portal}/alerts` | Active alerts for one portal. The cap counts Alertmanager resources, not the alerts inside each one |
+| `sreportal://portal/{portal}/images` | Image registry host summary for one portal |
+| `sreportal://portal/{portal}/scalers` | Scaler cards for one portal with `last_synced` and `sync_error`, or an object with a `message` when `cloudScaler` is off |
+| `sreportal://portal/{portal}/fqdn/{+fqdn}` | FQDN details for one name on one portal. A wildcard name works as `*.example.com` or `%2A.example.com`. Missing when that name is absent from the named portal |
 
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `list_metrics` | List Prometheus metrics from the operator's metrics registry | _(none)_ |
+## Prompts
 
-### Releases (at `/mcp/releases`)
+Each prompt is user-launched. `portal` is optional and defaults to `main`.
 
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `list_releases` | List release entries for a day | `day` (optional, YYYY-MM-DD; defaults to the latest day with data). Response includes `previous_day` and `next_day` |
-
-### Network Flows (at `/mcp/netpol`)
-
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `list_network_flows` | List all network flows (nodes and directional edges) between services, databases, crons, and external endpoints derived from Kubernetes NetworkPolicies and FQDNNetworkPolicies | `portal`, `namespace`, `search` (all optional) |
-| `get_service_flows` | Get all incoming and outgoing flows for a specific service (which services call it and which services/databases/externals it calls) | `service` (required), `portal` (optional) |
-
-### Image Inventory (at `/mcp/image`)
-
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `list_images` | List container images discovered by ImageInventory resources. Returns images with tag type (semver, commit, digest, latest, other), registry, repository, and the workloads using them | `portal`, `search`, `registry`, `tag_type` (all optional) |
-
-### Scalers (at `/mcp/scalers`)
-
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards projected for a portal. Returns current period, ready status, success and failure rows, Flow steps, schedule errors, and the portal's last sync time and sync error. Returns nothing when the portal has `cloudScaler` disabled | `portal` (defaults to `main`), `search`, `kind`, `failing_only` (all optional). `failing_only` keeps scalers with failed rows, a Flow step with failures, or a Ready condition of `False` |
+| Prompt | Description |
+|--------|-------------|
+| `portal_overview` | Status, firing alerts, and failing DNS for one portal |
+| `firing_alerts` | Active alerts for one portal |
+| `dns_failures` | FQDNs for one portal whose `sync_status` is `notsync` or `notavailable` |
+| `image_upgrades` | Images with a newer semver for one portal |
+| `failing_scalers` | Scalers with failures for one portal |
 
 ## Setup
 
 ### Claude Code
 
-**DNS and portals:**
 ```bash
 claude mcp add sreportal --transport http http://localhost:8090/mcp
-```
-
-**Alerts:**
-```bash
-claude mcp add sreportal-alerts --transport http http://localhost:8090/mcp/alerts
-```
-
-**Metrics:**
-```bash
-claude mcp add sreportal-metrics --transport http http://localhost:8090/mcp/metrics
-```
-
-**Releases:**
-```bash
-claude mcp add sreportal-releases --transport http http://localhost:8090/mcp/releases
-```
-
-**Network flows:**
-```bash
-claude mcp add sreportal-netpol --transport http http://localhost:8090/mcp/netpol
-```
-
-**Image inventory:**
-```bash
-claude mcp add sreportal-image --transport http http://localhost:8090/mcp/image
-```
-
-**Scalers:**
-```bash
-claude mcp add sreportal-scalers --transport http http://localhost:8090/mcp/scalers
 ```
 
 ### Claude Desktop
@@ -116,32 +96,8 @@ Add to your `claude_desktop_config.json`:
 {
   "mcpServers": {
     "sreportal": {
-      "transport": "http",
+      "type": "http",
       "url": "http://localhost:8090/mcp"
-    },
-    "sreportal-alerts": {
-      "transport": "http",
-      "url": "http://localhost:8090/mcp/alerts"
-    },
-    "sreportal-metrics": {
-      "transport": "http",
-      "url": "http://localhost:8090/mcp/metrics"
-    },
-    "sreportal-releases": {
-      "transport": "http",
-      "url": "http://localhost:8090/mcp/releases"
-    },
-    "sreportal-netpol": {
-      "transport": "http",
-      "url": "http://localhost:8090/mcp/netpol"
-    },
-    "sreportal-image": {
-      "transport": "http",
-      "url": "http://localhost:8090/mcp/image"
-    },
-    "sreportal-scalers": {
-      "transport": "http",
-      "url": "http://localhost:8090/mcp/scalers"
     }
   }
 }
@@ -149,63 +105,23 @@ Add to your `claude_desktop_config.json`:
 
 ### Cursor
 
-Add MCP servers:
-
-- **DNS/portals**: Type URL, URL: `http://localhost:8090/mcp` (or `http://localhost:8090/mcp/dns`)
-- **Alerts**: Type URL, URL: `http://localhost:8090/mcp/alerts`
-- **Metrics**: Type URL, URL: `http://localhost:8090/mcp/metrics`
-- **Releases**: Type URL, URL: `http://localhost:8090/mcp/releases`
-- **Network flows**: Type URL, URL: `http://localhost:8090/mcp/netpol`
-- **Image inventory**: Type URL, URL: `http://localhost:8090/mcp/image`
-- **Scalers**: Type URL, URL: `http://localhost:8090/mcp/scalers`
+Add one MCP server named `sreportal` with type URL and URL `http://localhost:8090/mcp`.
 
 ## Example Queries
 
-Once connected to the DNS server, you can ask:
+Once connected, you can ask:
 
 - "List all available portals"
 - "Search for FQDNs containing `api`"
 - "Get details for `api.example.com`"
-- "Show all external-dns entries in the production portal"
-- "What DNS records are in the monitoring group?"
-
-With the alerts server:
-
 - "List active alerts for the main portal"
-- "Show firing alerts"
-- "List alerts containing 'disk'"
-
-With the metrics server:
-
 - "Show me all SRE Portal metrics"
-- "What's the current reconciliation rate?"
-
-With the releases server:
-
 - "List today's releases"
-- "Add a deployment release for v2.1.0 from CI/CD"
-- "Show releases for 2026-03-19"
-
-With the network flows server:
-
-- "List all network flows in the main portal"
 - "Which services call the payment service?"
-- "Show incoming and outgoing flows for `api`"
-
-With the image inventory server:
-
-- "List all container images in the main portal"
-- "Which workloads use images tagged `latest`?"
-- "Show images from `ghcr.io`"
-- "List images with semver tags"
-
-With the scalers server:
-
-- "List KubeCloudScaler schedules in the main portal"
+- "Show the platform status for the main portal"
+- "List images with a newer semver"
 - "Show failing scalers in the production portal"
-- "List Flow scalers"
-- "Which scalers are currently scaled down?"
 
 ## In-App Help
 
-The web UI includes a Help page at `/help` with the same setup instructions and a live display of all MCP endpoint URLs and their tools.
+The web UI includes a Help page at `/help` with the same setup instructions, the alias paths, and tables of tools, resources, and prompts.

@@ -26,11 +26,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	sreportalv1alpha1 "github.com/golgoth31/sreportal/api/v1alpha1"
+	domainportal "github.com/golgoth31/sreportal/internal/domain/portal"
 )
 
 const (
 	// MainPortalName is the name of the default main portal
-	MainPortalName = "main"
+	MainPortalName = domainportal.MainPortalName
 	// MainPortalTitle is the display title of the default main portal
 	MainPortalTitle = "Main Portal"
 )

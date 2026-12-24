@@ -17,7 +17,7 @@ graph TB
         ReadStore["ReadStore\n(in-memory projections)"]
         API["Connect gRPC API\n(h2c)"]
         WebUI["Web UI\n(React SPA / Echo v5)"]
-        MCP["MCP Servers\n(/mcp, /mcp/dns, /mcp/alerts,\n/mcp/metrics, /mcp/releases,\n/mcp/netpol)"]
+        MCP["MCP Server\n(/mcp, aliases /mcp/*)"]
     end
 
     Controllers -->|write| ReadStore
@@ -33,7 +33,7 @@ The six components share the same process:
 - **ReadStore** holds pre-aggregated read models in-memory, decoupling reads from the Kubernetes API
 - **Connect API** serves gRPC-compatible endpoints over HTTP/2 (h2c), reading from the ReadStore
 - **Web UI** serves the React SPA as static files via Echo v5
-- **MCP Servers** expose [Model Context Protocol](https://modelcontextprotocol.io/) at `/mcp` and `/mcp/dns` (DNS/portals), `/mcp/alerts` (alerts), `/mcp/metrics` (Prometheus metrics), `/mcp/releases` (release tracking), `/mcp/netpol` (network flows), and `/mcp/status` (status page) for AI assistant integration
+- **MCP Server** exposes one [Model Context Protocol](https://modelcontextprotocol.io/) server named `sreportal` at `/mcp` for AI assistant integration. Alias paths `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, and `/mcp/scalers` serve the same catalog. The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients
 
 ## Custom Resource Definitions
 
@@ -249,51 +249,37 @@ All Connect handlers share a unary interceptor (`internal/grpc/interceptor.go`) 
 |-----|-------------|
 | `ListMetrics` | List Prometheus metrics from the operator's metrics registry |
 
-## MCP Servers
+## MCP Server
 
-The operator includes five built-in [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on the web server port, using Streamable HTTP transport:
+The operator includes one built-in [Model Context Protocol](https://modelcontextprotocol.io/) server named `sreportal` on the web server port, using Streamable HTTP transport. Setup URL: `/mcp`. Alias paths `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, and `/mcp/scalers` serve the same catalog.
 
-**DNS / Portals** (mounted at `/mcp` and `/mcp/dns`; `/mcp` is kept for backward compatibility):
+The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients.
+
+List tools take `limit` (default 50, max 200) and `cursor`. Detail tools stay unpaged: `get_fqdn_details`, `get_service_flows`, and `get_platform_status`. `list_network_flows` pages edges and returns the nodes those edges touch.
 
 | Tool | Description |
 |------|-------------|
-| `search_fqdns` | Search FQDNs by query, source, group, portal, or namespace |
 | `list_portals` | List all available portals |
+| `search_fqdns` | Search FQDNs by query, source, group, portal, or namespace |
 | `get_fqdn_details` | Get detailed information about a specific FQDN |
-
-**Alerts** (mounted at `/mcp/alerts`):
-
-| Tool | Description |
-|------|-------------|
-| `list_alerts` | List Alertmanager resources and their active alerts (optional filters: portal, search, state) |
-
-**Metrics** (mounted at `/mcp/metrics`):
-
-| Tool | Description |
-|------|-------------|
+| `list_alerts` | List Alertmanager resources with their alerts, in every state unless `state` is set (optional filters: portal, namespace, search, state) |
 | `list_metrics` | List Prometheus metrics from the operator's metrics registry |
-
-**Releases** (mounted at `/mcp/releases`):
-
-| Tool | Description |
-|------|-------------|
 | `list_releases` | List release entries for a day (`previous_day` / `next_day` in the result) |
-
-**Network Policies** (mounted at `/mcp/netpol`):
-
-| Tool | Description |
-|------|-------------|
 | `list_network_flows` | List network flow nodes and edges (optional filters: portal, namespace, search with 1-hop expansion) |
 | `get_service_flows` | Get all incoming and outgoing flows for a specific service |
-
-**Status Page** (mounted at `/mcp/status`):
-
-| Tool | Description |
-|------|-------------|
 | `list_components` | List platform components with operational status (filters: portal, group) |
 | `list_maintenances` | List maintenance windows (filters: portal, phase) |
 | `list_incidents` | List incidents (filters: portal, phase) |
 | `get_platform_status` | Aggregated platform health summary with status counts |
+| `list_images` | List container images discovered by ImageInventory resources |
+| `list_upgrades` | List images with a newer semver available |
+| `list_mutations` | List images whose runtime form differs from the workload template |
+| `image_summary` | Aggregated counts per registry host (`summary` remains as the compatibility name) |
+| `list_scalers` | List KubeCloudScaler cards for a portal |
+
+Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `alerts`, `images`, `scalers`, and `sreportal://portal/{portal}/fqdn/{+fqdn}`.
+
+Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional `portal` defaults to `main`.
 
 ## Data Flow
 

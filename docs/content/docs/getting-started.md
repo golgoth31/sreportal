@@ -203,7 +203,7 @@ spec:
       link: "https://github.com/example/repo/pull/42"
 ```
 
-Releases are displayed on the main portal's Releases page in the web UI. The MCP releases server exposes `list_releases` for read-only access.
+Releases are displayed on the main portal's Releases page in the web UI. The unified `sreportal` MCP server exposes `list_releases` for read-only access.
 
 ### 6. Access the Web UI
 
@@ -224,6 +224,14 @@ make run
 ```
 
 This starts the controller, gRPC API, and web server locally. See [Development](../development) for more details.
+
+## MCP Server
+
+Enable MCP with `--enable-mcp`. Connect assistants to one server named `sreportal` at `http://localhost:8090/mcp`. Alias paths `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, and `/mcp/scalers` serve the same catalog.
+
+The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients. List tools take `limit` (default 50, max 200) and `cursor`. The catalog includes `image_summary` (`summary` remains as the compatibility name), resources such as `sreportal://portals`, and prompts `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, and `failing_scalers`. Optional prompt `portal` defaults to `main`.
+
+See [MCP Server](../mcp) for the full tool, resource, and prompt tables.
 
 ## Next Steps
 

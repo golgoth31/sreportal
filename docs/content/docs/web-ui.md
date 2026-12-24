@@ -32,7 +32,7 @@ Then open [http://localhost:8090](http://localhost:8090) in your browser.
 | `/:portalName/status` | Status page with components, incidents, and maintenance tabs |
 | `/:portalName/images` | Displays Docker image inventory grouped by registry |
 | `/:portalName/scalers` | Displays kubecloudscaler resources (K8s, Gcp, Flow) with schedules and status |
-| `/help` | MCP setup instructions (all MCP endpoints) and available tools |
+| `/help` | MCP setup instructions for the single `sreportal` server, alias paths, tools, resources, and prompts |
 | `/status/:portalName` | Standalone status page for the portal, without the portal sidebar and header |
 
 The root URL redirects to the `main` portal's links page. Each portal has its own DNS (links), Dashboard, Network Policies, and (when applicable) Releases and Alerts routes.
@@ -161,10 +161,11 @@ The Dashboard page displays key metrics from the operator's Prometheus registry 
 ### Help / MCP Page
 
 The Help page (`/help`) provides:
-- MCP endpoints: DNS/portals (`/mcp` or `/mcp/dns`), Alerts (`/mcp/alerts`), Metrics (`/mcp/metrics`), Releases (`/mcp/releases`), Network flows (`/mcp/netpol`), Image inventory (`/mcp/image`), and Scalers (`/mcp/scalers`), each with its tools table
-- Tools: `search_fqdns`, `list_portals`, `get_fqdn_details` (DNS); `list_alerts` (Alerts); `list_metrics` (Metrics); `list_releases` (Releases); `list_network_flows`, `get_service_flows` (Network flows); `list_images` (Image inventory); `list_scalers` (Scalers)
-- Setup instructions for Claude Desktop, Claude Code, and Cursor with copy-to-clipboard config snippets
-- Example queries to try with an AI assistant
+- One MCP setup URL, `{origin}/mcp`, for the `sreportal` server. Alias paths `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, and `/mcp/scalers` are listed as compatibility URLs that serve the same server
+- Dual-era protocol support: MCP `2026-07-28` plus legacy `initialize`
+- One tools table covering `list_portals`, `search_fqdns`, `get_fqdn_details`, `list_alerts`, `list_metrics`, `list_releases`, `list_network_flows`, `get_service_flows`, `list_components`, `list_maintenances`, `list_incidents`, `get_platform_status`, `list_images`, `list_upgrades`, `list_mutations`, `image_summary`, `summary`, and `list_scalers`. List tools document `limit` and `cursor`
+- Resource templates (`sreportal://portals` and the portal status, alerts, images, scalers, and FQDN templates) and the five prompts (`portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`)
+- One setup snippet each for Claude Desktop, Claude Code, and Cursor, with server name `sreportal`
 
 ![Help / MCP Page](/assets/img/dark/help.png)
 

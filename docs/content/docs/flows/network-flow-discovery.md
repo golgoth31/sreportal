@@ -100,5 +100,5 @@ Both `FlowNodeSet` and `FlowEdgeSet` CRs have owner references to the parent `Ne
 
 | Tool | Description |
 |---|---|
-| `list_network_flows` | List nodes and edges with optional portal/namespace/search filters (1-hop expansion) |
+| `list_network_flows` | List nodes and edges with optional portal/namespace/search filters (1-hop expansion). Pages edges with `limit` and `cursor`; nodes without a matching edge are omitted |
 | `get_service_flows` | Get all incoming and outgoing flows for a specific service |

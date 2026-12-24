@@ -1,5 +1,8 @@
 package portal
 
+// MainPortalName is the name of the default main portal.
+const MainPortalName = "main"
+
 // PortalFeatures contains the feature toggles for a portal.
 type PortalFeatures struct {
 	DNS            bool

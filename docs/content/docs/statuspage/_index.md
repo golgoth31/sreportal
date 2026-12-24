@@ -14,7 +14,7 @@ flowchart TD
     Controllers["Controllers\n(Component, Maintenance, Incident)"]
     ReadStore["ReadStores\n(in-memory)"]
     API["Connect gRPC API\nStatusService"]
-    MCP["MCP Server\n/mcp/status"]
+    MCP["MCP Server\n/mcp"]
     WebUI["Web UI\nStatusPage"]
 
     User -->|"kubectl apply -f"| K8s
@@ -188,11 +188,15 @@ Scheduled and ongoing maintenance windows, sorted: in_progress → upcoming → 
 | `ListMaintenances` | List maintenances (filters: `portal_ref`, `phase`) |
 | `ListIncidents` | List incidents (filters: `portal_ref`, `phase`) |
 
-### MCP (`/mcp/status`)
+### MCP
+
+Status tools are served by the unified `sreportal` MCP server at `/mcp`. Alias paths `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, and `/mcp/scalers` serve the same catalog. The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients.
 
 | Tool | Description |
 |------|-------------|
-| `list_components` | List components with status |
-| `list_maintenances` | List maintenance windows |
-| `list_incidents` | List incidents |
-| `get_platform_status` | Aggregated platform health summary |
+| `list_components` | List components with status. List tool: `limit` (default 50, max 200) and `cursor` |
+| `list_maintenances` | List maintenance windows. List tool: `limit` and `cursor` |
+| `list_incidents` | List incidents. List tool: `limit` and `cursor` |
+| `get_platform_status` | Aggregated platform health summary. Unpaged detail tool |
+
+The same server also exposes `image_summary` (compatibility name `summary`) and the rest of the unified catalog. Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{+fqdn}`. Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional prompt `portal` defaults to `main`.

@@ -18,7 +18,7 @@ SRE Portal is a Kubernetes operator with a web dashboard for managing DNS discov
 - **Image inventory**: ImageInventory, ImageRegistry CRDs; upgrade detection and mutation tracking
 - **Web UI**: React 19 app (Vite + shadcn/ui) with DNS/Links, Alerts, Status, Image, Netpol, Release, Metrics pages; sidebar navigation
 - **Connect gRPC API**: DNSService, PortalService, AlertmanagerService, StatusService, ReleaseService, ImageService, MetricsService, NetpolService
-- **MCP servers** (8, enabled with `--enable-mcp`): `/mcp` `/mcp/dns` `/mcp/alerts` `/mcp/metrics` `/mcp/releases` `/mcp/netpol` `/mcp/status` `/mcp/image` `/mcp/scalers`
+- **MCP server** (one, named `sreportal`, enabled with `--enable-mcp`): mounted at `/mcp`, with alias paths `/mcp/dns` `/mcp/alerts` `/mcp/metrics` `/mcp/releases` `/mcp/netpol` `/mcp/status` `/mcp/image` `/mcp/scalers` serving the same catalog
 - **ConfigMap-driven operator configuration**
 - **Slack client**: notification integration (`internal/slackclient`)
 - **Auth**: authentication layer (`internal/auth`)
@@ -39,7 +39,7 @@ SRE Portal is a Kubernetes operator with a web dashboard for managing DNS discov
 - **Web UI**: React 19, Vite, Tailwind CSS v4, shadcn/ui, TanStack Query v5, React Router v7
 - **External DNS**: sigs.k8s.io/external-dns v0.20
 - **Testing**: Ginkgo v2 + Gomega with envtest (Go), Vitest (Web)
-- **MCP**: Model Context Protocol (mark3labs/mcp-go), 8 servers, flag `--enable-mcp`
+- **MCP**: Model Context Protocol (mark3labs/mcp-go), one server named `sreportal` mounted at `/mcp` with alias paths, flag `--enable-mcp`
 - **Metrics**: Custom Prometheus metrics (prometheus/client_golang) registered on controller-runtime registry
 - **Notifications**: Slack client (`internal/slackclient`)
 - **Auth**: Authentication layer (`internal/auth`)

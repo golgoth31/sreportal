@@ -11,7 +11,7 @@ SRE Portal: Kubernetes operator + dashboard. Single process serves controllers, 
 - `internal/readstore/<ctx>/` — in-memory CQRS projections
 - `internal/domain/<ctx>/` — reader/writer interfaces
 - `internal/grpc/` — Connect services; generated `internal/grpc/gen/`
-- `internal/mcp/` — MCP servers
+- `internal/mcp/` — MCP server
 - `internal/webhook/` — admission
 - `proto/sreportal/v1/` — API contract
 - `web/` — React UI; embed source `web/dist/web/browser` via `ui_embed.go`

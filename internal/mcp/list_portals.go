@@ -18,7 +18,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -47,8 +46,13 @@ type PortalResult struct {
 }
 
 // handleListPortals handles the list_portals tool call
-func (s *DNSServer) handleListPortals(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	views, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
+func (s *Server) handleListPortals(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	pageReq, err := resolveListPage(request, "list_portals", map[string]string{})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
+	views, err := s.readers.Portal.List(ctx, domainportal.PortalFilters{})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list portals: %v", err)), nil
 	}
@@ -57,32 +61,6 @@ func (s *DNSServer) handleListPortals(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultText("No portals found."), nil
 	}
 
-	results := make([]PortalResult, 0, len(views))
-	for _, v := range views {
-		result := PortalResult{
-			Name:      v.Name,
-			Namespace: v.Namespace,
-			Title:     v.Title,
-			Main:      v.Main,
-			SubPath:   v.SubPath,
-			Ready:     v.Ready,
-			RemoteURL: v.URL,
-		}
-		if v.RemoteSync != nil {
-			result.RemoteSync = &RemoteSyncResult{
-				LastSyncTime:  v.RemoteSync.LastSyncTime,
-				LastSyncError: v.RemoteSync.LastSyncError,
-				RemoteTitle:   v.RemoteSync.RemoteTitle,
-				FQDNCount:     v.RemoteSync.FQDNCount,
-			}
-		}
-		results = append(results, result)
-	}
-
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d portal(s):\n\n%s", len(results), string(jsonBytes))), nil
+	results := portalResultsFromViews(views)
+	return pagedResult(results, pageReq, "portal(s)"), nil
 }

@@ -136,12 +136,14 @@ Click on any connected service to navigate to it and explore its own flows — t
 
 ## MCP Server
 
-Available at `/mcp/netpol` with two tools:
+Network-flow tools are served by the unified `sreportal` MCP server at `/mcp`. Alias paths `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, and `/mcp/scalers` serve the same catalog. The server speaks MCP `2026-07-28` and still accepts legacy `initialize` clients.
 
 | Tool | Description | Parameters |
 |------|-------------|------------|
-| `list_network_flows` | List all nodes and edges in the flow graph | `search` |
-| `get_service_flows` | Get incoming/outgoing flows for a specific service | `service` (required) |
+| `list_network_flows` | List nodes and edges in the flow graph. Pages edges and returns the nodes those edges touch | `portal`, `namespace`, `search`, `limit` (default 50, max 200), `cursor` |
+| `get_service_flows` | Get incoming/outgoing flows for a specific service. Unpaged detail tool | `service` (required), `portal` |
+
+The same server also exposes `image_summary` (compatibility name `summary`) and the rest of the unified catalog. Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{+fqdn}`. Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional prompt `portal` defaults to `main`.
 
 ## Kubernetes API calls
 

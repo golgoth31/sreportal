@@ -44,17 +44,17 @@ type FQDNDetails struct {
 }
 
 // handleGetFQDNDetails handles the get_fqdn_details tool call
-func (s *DNSServer) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	fqdn, err := request.RequireString("fqdn")
 	if err != nil {
 		return mcp.NewToolResultError("fqdn parameter is required"), nil
 	}
 
 	// Normalize the FQDN for lookup
-	fqdnNormalized := strings.ToLower(strings.TrimSuffix(fqdn, "."))
+	fqdnNormalized := normalizeFQDN(fqdn)
 
 	// Try to find via the reader (empty recordType matches first hit)
-	view, err := s.fqdnReader.Get(ctx, fqdnNormalized, "")
+	view, err := s.readers.FQDN.Get(ctx, fqdnNormalized, "")
 	if err != nil {
 		if errors.Is(err, domaindns.ErrFQDNNotFound) {
 			return mcp.NewToolResultText(fmt.Sprintf("FQDN '%s' not found.", fqdn)), nil
@@ -62,26 +62,7 @@ func (s *DNSServer) handleGetFQDNDetails(ctx context.Context, request mcp.CallTo
 		return mcp.NewToolResultError(fmt.Sprintf("failed to get FQDN details: %v", err)), nil
 	}
 
-	groupName := ""
-	if len(view.Groups) > 0 {
-		groupName = view.Groups[0]
-	}
-
-	details := FQDNDetails{
-		Name:        view.Name,
-		Source:      string(view.Source),
-		Group:       groupName,
-		Description: view.Description,
-		RecordType:  view.RecordType,
-		Targets:     view.Targets,
-		SyncStatus:  view.SyncStatus,
-		Portal:      view.FirstPortal(),
-		Namespace:   view.Namespace,
-		DNSResource: fmt.Sprintf("%s/%s", view.Namespace, view.FirstPortal()),
-	}
-	if !view.LastSeen.IsZero() {
-		details.LastSeen = view.LastSeen.Format("2006-01-02T15:04:05Z07:00")
-	}
+	details := fqdnDetailsFromView(view, view.FirstPortal())
 
 	jsonBytes, err := json.MarshalIndent(details, "", "  ")
 	if err != nil {
@@ -89,4 +70,8 @@ func (s *DNSServer) handleGetFQDNDetails(ctx context.Context, request mcp.CallTo
 	}
 
 	return mcp.NewToolResultText(fmt.Sprintf("FQDN details for '%s':\n\n%s", fqdn, string(jsonBytes))), nil
+}
+
+func normalizeFQDN(name string) string {
+	return strings.ToLower(strings.TrimSuffix(name, "."))
 }

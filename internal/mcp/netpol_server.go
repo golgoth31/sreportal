@@ -21,86 +21,44 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 
 	domainnetpol "github.com/golgoth31/sreportal/internal/domain/netpol"
-	"github.com/golgoth31/sreportal/internal/log"
-	"github.com/golgoth31/sreportal/internal/metrics"
 	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
 )
 
-// NetpolServer wraps the MCP server for network policy analysis.
-// It reads pre-computed flow graphs from the in-memory FlowGraphReader.
-// Mount at /mcp/netpol for Streamable HTTP.
-type NetpolServer struct {
-	mcpServer *server.MCPServer
-	reader    domainnetpol.FlowGraphReader
-}
-
-// NewNetpolServer creates a new MCP server instance for network policies.
-func NewNetpolServer(reader domainnetpol.FlowGraphReader) *NetpolServer {
-	s := &NetpolServer{reader: reader}
-
-	hooks := &server.Hooks{}
-	hooks.AddOnRegisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-netpol")
-		logger.Info("client session registered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("netpol").Inc()
-	})
-	hooks.AddOnUnregisterSession(func(ctx context.Context, session server.ClientSession) {
-		logger := log.FromContext(ctx).WithName("mcp-netpol")
-		logger.Info("client session unregistered", "sessionID", session.SessionID())
-		metrics.MCPSessionsActive.WithLabelValues("netpol").Dec()
-	})
-	hooks.AddAfterInitialize(func(ctx context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
-		logger := log.FromContext(ctx).WithName("mcp-netpol")
-		logger.Info("client initialized",
-			"clientName", message.Params.ClientInfo.Name,
-			"clientVersion", message.Params.ClientInfo.Version,
-			"protocolVersion", message.Params.ProtocolVersion,
-		)
-	})
-
-	s.mcpServer = server.NewMCPServer(
-		"sreportal-netpol",
-		"1.0.0",
-		server.WithToolCapabilities(true),
-		server.WithHooks(hooks),
-	)
-
-	s.registerNetpolTools()
-
-	return s
-}
-
 // registerNetpolTools registers network-policy-related MCP tools.
-func (s *NetpolServer) registerNetpolTools() {
+func (s *Server) registerNetpolTools() {
 	s.mcpServer.AddTool(
-		mcp.NewTool("list_network_flows",
-			mcp.WithDescription("List all network flows between services, databases, crons, and external endpoints "+
+		readOnlyTool("list_network_flows", "List network flows",
+			"List all network flows between services, databases, crons, and external endpoints "+
 				"derived from Kubernetes NetworkPolicies and FQDNNetworkPolicies. "+
-				"Returns nodes (services, databases, crons, externals) and edges (directional flows)."),
+				"Returns edges (directional flows) and the nodes (services, databases, crons, externals) they connect. "+
+				"limit and cursor page the edges: total and total_edges count every matching edge, "+
+				"while nodes and total_nodes cover only the current page. "+
+				"Nodes without a matching edge are omitted, so an empty result does not mean the service is unknown; "+
+				"use get_service_flows to inspect one service.",
 			mcp.WithString("portal",
 				mcp.Description("Filter by portal name (empty for all)"),
 			),
 			mcp.WithString("namespace",
-				mcp.Description("Filter nodes by Kubernetes namespace"),
+				mcp.Description("Filter nodes by Kubernetes namespace. Flows to other namespaces are omitted"),
 			),
 			mcp.WithString("search",
 				mcp.Description("Search by service name, group, or namespace (substring match). "+
 					"Also includes direct neighbors (1 hop) of matching nodes."),
 			),
+			withLimit(),
+			withCursor(),
 		),
-		withToolMetrics("netpol", "list_network_flows", s.handleListFlows),
+		withToolMetrics("list_network_flows", s.handleListFlows),
 	)
 
 	s.mcpServer.AddTool(
-		mcp.NewTool("get_service_flows",
-			mcp.WithDescription("Get all incoming and outgoing flows for a specific service. "+
-				"Shows which services call it and which services/databases/externals it calls."),
+		readOnlyTool("get_service_flows", "Get service flows",
+			"Get all incoming and outgoing flows for a specific service. "+
+				"Shows which services call it and which services/databases/externals it calls.",
 			mcp.WithString("service",
 				mcp.Required(),
 				mcp.Description("Service name to look up"),
@@ -109,9 +67,8 @@ func (s *NetpolServer) registerNetpolTools() {
 				mcp.Description("Filter by portal name (empty for all)"),
 			),
 		),
-		withToolMetrics("netpol", "get_service_flows", s.handleGetServiceFlows),
+		withToolMetrics("get_service_flows", s.handleGetServiceFlows),
 	)
-
 }
 
 // netpolResult types for JSON serialization.
@@ -142,15 +99,15 @@ func flowEdgeToMCPResult(e domainnetpol.FlowEdge) netpolEdgeResult {
 }
 
 // loadGraph reads the full graph from the store for the given portal, returning maps for local processing.
-func (s *NetpolServer) loadGraph(ctx context.Context, portal string) (map[string]netpolNodeResult, map[string]netpolEdgeResult, error) {
+func (s *Server) loadGraph(ctx context.Context, portal string) (map[string]netpolNodeResult, map[string]netpolEdgeResult, error) {
 	filters := domainnetpol.FlowGraphFilters{Portal: portal}
 
-	nodes, err := s.reader.ListNodes(ctx, filters)
+	nodes, err := s.readers.Flows.ListNodes(ctx, filters)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list nodes: %w", err)
 	}
 
-	edges, err := s.reader.ListEdges(ctx, filters)
+	edges, err := s.readers.Flows.ListEdges(ctx, filters)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list edges: %w", err)
 	}
@@ -197,16 +154,29 @@ func mcpSortedEdges(edgeMap map[string]netpolEdgeResult) []netpolEdgeResult {
 			return c
 		}
 
-		return cmp.Compare(a.To, b.To)
+		if c := cmp.Compare(a.To, b.To); c != 0 {
+			return c
+		}
+
+		return cmp.Compare(a.EdgeType, b.EdgeType)
 	})
 
 	return edges
 }
 
-func (s *NetpolServer) handleListFlows(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleListFlows(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	portal := request.GetString("portal", "")
 	namespace := request.GetString("namespace", "")
 	search := request.GetString("search", "")
+
+	pageReq, err := resolveListPage(request, "list_network_flows", map[string]string{
+		argPortal:    portal,
+		argNamespace: namespace,
+		argSearch:    search,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 
 	filters := domainnetpol.FlowGraphFilters{
 		Portal:    portal,
@@ -214,12 +184,12 @@ func (s *NetpolServer) handleListFlows(ctx context.Context, request mcp.CallTool
 		Search:    search,
 	}
 
-	nodes, err := s.reader.ListNodes(ctx, filters)
+	nodes, err := s.readers.Flows.ListNodes(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	edges, err := s.reader.ListEdges(ctx, filters)
+	edges, err := s.readers.Flows.ListEdges(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -235,14 +205,31 @@ func (s *NetpolServer) handleListFlows(ctx context.Context, request mcp.CallTool
 		edgeMap[key] = flowEdgeToMCPResult(e)
 	}
 
-	sortedNodes := mcpSortedNodes(nodeMap)
 	sortedEdges := mcpSortedEdges(edgeMap)
+	page := applyListPage(sortedEdges, pageReq)
+
+	touched := make(map[string]netpolNodeResult)
+	for _, edge := range page.Items {
+		if node, ok := nodeMap[edge.From]; ok {
+			touched[edge.From] = node
+		}
+		if node, ok := nodeMap[edge.To]; ok {
+			touched[edge.To] = node
+		}
+	}
+	pageNodes := mcpSortedNodes(touched)
 
 	result := map[string]any{
-		"total_nodes": len(sortedNodes),
-		"total_edges": len(sortedEdges),
-		"nodes":       sortedNodes,
-		"edges":       sortedEdges,
+		"total":       page.Total,
+		"total_edges": page.Total,
+		"total_nodes": len(pageNodes),
+		"count":       page.Count,
+		"has_more":    page.HasMore,
+		"nodes":       pageNodes,
+		"edges":       page.Items,
+	}
+	if page.HasMore {
+		result["next_cursor"] = page.NextCursor
 	}
 
 	jsonBytes, err := json.MarshalIndent(result, "", "  ")
@@ -268,7 +255,7 @@ type ServiceFlows struct {
 	CalledBy []FlowTarget     `json:"called_from"`
 }
 
-func (s *NetpolServer) handleGetServiceFlows(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleGetServiceFlows(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	svcName := request.GetString("service", "")
 	portal := request.GetString("portal", "")
 
@@ -315,10 +302,4 @@ func (s *NetpolServer) handleGetServiceFlows(ctx context.Context, request mcp.Ca
 	}
 
 	return mcp.NewToolResultText(string(jsonBytes)), nil
-}
-
-// Handler returns an http.Handler for the MCP Streamable HTTP transport.
-// Mount at /mcp/netpol.
-func (s *NetpolServer) Handler() http.Handler {
-	return server.NewStreamableHTTPServer(s.mcpServer)
 }

@@ -274,18 +274,24 @@ func (s *FQDNStore) List(ctx context.Context, f domaindns.FQDNFilters) ([]domain
 	return s.listLocked(f), nil
 }
 
-// Get returns the FQDN matching name (case-insensitive) and recordType. RecordType "" matches any.
+// Get returns the FQDN matching name (case-insensitive) and recordType.
+// RecordType "" matches any type and returns the first record type in sorted order.
 func (s *FQDNStore) Get(ctx context.Context, name, recordType string) (domaindns.FQDNView, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	lname := strings.ToLower(name)
+	var match *domaindns.FQDNView
+	var matchType string
 	for k, v := range s.fqdns {
-		if strings.ToLower(k.Name) != lname {
+		if strings.ToLower(k.Name) != lname || (recordType != "" && k.RecordType != recordType) {
 			continue
 		}
-		if recordType == "" || k.RecordType == recordType {
-			return cloneFQDNView(v), nil
+		if match == nil || k.RecordType < matchType {
+			match, matchType = v, k.RecordType
 		}
+	}
+	if match != nil {
+		return cloneFQDNView(match), nil
 	}
 	return domaindns.FQDNView{}, fmt.Errorf("%w: %s/%s", domaindns.ErrFQDNNotFound, name, recordType)
 }

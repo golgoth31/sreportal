@@ -361,6 +361,24 @@ func TestFQDNStore_CountMatchesListLength(t *testing.T) {
 	assert.Equal(t, len(listed), count)
 }
 
+func TestFQDNStore_GetEmptyRecordTypeReturnsFirstSortedMatch(t *testing.T) {
+	ctx := context.Background()
+	s := dnsstore.NewFQDNStore()
+
+	require.NoError(t, s.Replace(ctx, "ns/aaaa", tPortalX, []domaindns.FQDNView{
+		{Name: "api.example.com", RecordType: "AAAA", Targets: []string{"2001:db8::1"}},
+	}))
+	require.NoError(t, s.Replace(ctx, "ns/a", tPortalX, []domaindns.FQDNView{
+		{Name: "api.example.com", RecordType: "A", Targets: []string{tIP1234}},
+	}))
+
+	for range 40 {
+		got, err := s.Get(ctx, "api.example.com", "")
+		require.NoError(t, err)
+		assert.Equal(t, "A", got.RecordType)
+	}
+}
+
 func TestFQDNStore_GetReturnsErrFQDNNotFound(t *testing.T) {
 	ctx := context.Background()
 	s := dnsstore.NewFQDNStore()

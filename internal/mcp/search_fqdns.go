@@ -18,7 +18,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -51,11 +50,23 @@ type BookmarkResult struct {
 }
 
 // handleSearchFQDNs handles the search_fqdns tool call
-func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleSearchFQDNs(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	query := request.GetString("query", "")
 	source := request.GetString("source", "")
 	portal := request.GetString("portal", "")
 	namespace := request.GetString("namespace", "")
+	group := request.GetString("group", "")
+
+	pageReq, err := resolveListPage(request, "search_fqdns", map[string]string{
+		"query":      query,
+		"source":     source,
+		"group":      group,
+		argPortal:    portal,
+		argNamespace: namespace,
+	})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 
 	filters := domaindns.FQDNFilters{
 		Search:    query,
@@ -64,27 +75,18 @@ func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolR
 		Namespace: namespace,
 	}
 
-	views, err := s.fqdnReader.List(ctx, filters)
+	views, err := s.readers.FQDN.List(ctx, filters)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list FQDNs: %v", err)), nil
 	}
 
-	// Apply group filter (not part of FQDNFilters since it's MCP-specific post-filter)
-	group := request.GetString("group", "")
-
+	// Apply group filter (not part of FQDNFilters since it's MCP-specific post-filter).
+	// List returns one view per name and record type, already sorted.
 	var results []FQDNResult
-	seen := make(map[string]bool)
-
 	for _, v := range views {
-		if seen[v.Name] {
-			continue
-		}
-
 		if group != "" && !slices.Contains(v.Groups, group) {
 			continue
 		}
-
-		seen[v.Name] = true
 
 		groupName := ""
 		if len(v.Groups) > 0 {
@@ -118,10 +120,5 @@ func (s *DNSServer) handleSearchFQDNs(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultText("No FQDNs found matching the search criteria."), nil
 	}
 
-	jsonBytes, err := json.MarshalIndent(results, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
-	}
-
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d FQDN(s):\n\n%s", len(results), string(jsonBytes))), nil
+	return pagedResult(results, pageReq, "FQDN(s)"), nil
 }

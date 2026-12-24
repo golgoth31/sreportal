@@ -7,17 +7,9 @@
         "mcp"
       ]
     },
-    "sreportal-dns": {
+    "sreportal": {
       "type": "http",
       "url": "http://localhost:8090/mcp"
-    },
-    "sreportal-alerts": {
-      "type": "http",
-      "url": "http://localhost:8090/mcp/alerts"
-    },
-    "sreportal-releases": {
-      "type": "http",
-      "url": "http://localhost:8090/mcp/releases"
     }
   }
 }
