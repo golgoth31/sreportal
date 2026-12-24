@@ -22,7 +22,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sort"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,23 +31,21 @@ import (
 	"github.com/golgoth31/sreportal/internal/metrics"
 )
 
+// catalogToolNames is the tools/list result, in order.
+var catalogToolNames = []string{
+	"get_fqdn_details", toolGetPlatformStatus, "get_service_flows",
+	toolImageSummary, toolListAlerts, toolListComponents, toolListImages,
+	toolListIncidents, toolListMaintenances, toolListMetrics,
+	toolListMutations, "list_network_flows", toolListPortals,
+	toolListReleases, toolListScalers, toolListUpgrades,
+	toolSearchFQDNs, toolSummary,
+}
+
 var _ = Describe("unified catalog", func() {
-	It("lists every tool sorted by name with read-only annotations", func() {
-		s := NewServer(Readers{})
+	It("marks every tool read-only", func() {
+		s := newTestServer(Readers{})
 		tools := s.mcpServer.ListTools()
-		names := make([]string, 0, len(tools))
-		for name := range tools {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		Expect(names).To(Equal([]string{
-			"get_fqdn_details", "get_platform_status", "get_service_flows",
-			"image_summary", "list_alerts", "list_components", "list_images",
-			"list_incidents", "list_maintenances", "list_metrics",
-			"list_mutations", "list_network_flows", "list_portals",
-			"list_releases", "list_scalers", "list_upgrades",
-			"search_fqdns", "summary",
-		}))
+		Expect(tools).To(HaveLen(len(catalogToolNames)))
 		for _, tool := range tools {
 			Expect(tool.Tool.Annotations.ReadOnlyHint).To(HaveValue(BeTrue()))
 			Expect(tool.Tool.Annotations.DestructiveHint).To(HaveValue(BeFalse()))
@@ -62,7 +59,7 @@ var _ = Describe("protocol eras", func() {
 	var httpServer *httptest.Server
 
 	BeforeEach(func() {
-		httpServer = httptest.NewServer(NewServer(Readers{}).Handler())
+		httpServer = httptest.NewServer(newTestServer(Readers{}).Handler())
 	})
 
 	AfterEach(func() {
@@ -96,7 +93,7 @@ var _ = Describe("protocol eras", func() {
 		}, headers)
 		defer closeHTTPBody(listResp)
 		Expect(listResp.StatusCode).To(Equal(http.StatusOK))
-		Expect(toolNames(decodeJSONRPC(listBody))).To(ContainElements("list_alerts", "list_scalers"))
+		Expect(toolNames(decodeJSONRPC(listBody))).To(Equal(catalogToolNames))
 	})
 
 	It("serves modern discover and tools/list without a session", func() {
@@ -108,19 +105,13 @@ var _ = Describe("protocol eras", func() {
 		Expect(discover).To(HaveKey("result"))
 		result := discover["result"].(map[string]any)
 		Expect(result["supportedVersions"]).To(ContainElement(protoModern))
+		Expect(result["instructions"]).To(Equal(serverInstructions))
 
 		listResp, listBody := postModern(httpServer.URL, methodToolsList, nil)
 		defer closeHTTPBody(listResp)
 		Expect(listResp.StatusCode).To(Equal(http.StatusOK))
 		Expect(listResp.Header.Get("Mcp-Session-Id")).To(BeEmpty())
-		Expect(toolNames(decodeJSONRPC(listBody))).To(ContainElements("image_summary", "summary"))
-	})
-
-	It("returns the full catalog from the handler aliases share", func() {
-		listResp, listBody := postModern(httpServer.URL, methodToolsList, nil)
-		defer closeHTTPBody(listResp)
-		Expect(listResp.StatusCode).To(Equal(http.StatusOK))
-		Expect(toolNames(decodeJSONRPC(listBody))).To(ContainElement("list_scalers"))
+		Expect(toolNames(decodeJSONRPC(listBody))).To(Equal(catalogToolNames))
 	})
 
 	It("rejects an invalid modern tools/list cursor", func() {
@@ -140,7 +131,7 @@ var _ = Describe("legacy session gauge", func() {
 
 	BeforeEach(func() {
 		metrics.MCPSessionsActive.Reset()
-		httpServer = httptest.NewServer(NewServer(Readers{}).Handler())
+		httpServer = httptest.NewServer(newTestServer(Readers{}).Handler())
 	})
 
 	AfterEach(func() {
@@ -197,7 +188,7 @@ func postModern(url, method string, params map[string]any) (*http.Response, []by
 	if params == nil {
 		params = map[string]any{}
 	}
-	params["_meta"] = map[string]any{
+	params[keyMeta] = map[string]any{
 		metaProtocolVersion:    protoModern,
 		metaClientInfo:         map[string]any{keyName: clientModern, keyVersion: clientVersion},
 		metaClientCapabilities: map[string]any{},

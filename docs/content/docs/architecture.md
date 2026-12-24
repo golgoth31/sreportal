@@ -262,7 +262,7 @@ List tools take `limit` (default 50, max 200) and `cursor`. Detail tools stay un
 | `list_portals` | List all available portals |
 | `search_fqdns` | Search FQDNs by query, source, group, portal, or namespace |
 | `get_fqdn_details` | Get detailed information about a specific FQDN |
-| `list_alerts` | List Alertmanager resources and their active alerts (optional filters: portal, search, state) |
+| `list_alerts` | List Alertmanager resources with their alerts, in every state unless `state` is set (optional filters: portal, namespace, search, state) |
 | `list_metrics` | List Prometheus metrics from the operator's metrics registry |
 | `list_releases` | List release entries for a day (`previous_day` / `next_day` in the result) |
 | `list_network_flows` | List network flow nodes and edges (optional filters: portal, namespace, search with 1-hop expansion) |
@@ -277,7 +277,7 @@ List tools take `limit` (default 50, max 200) and `cursor`. Detail tools stay un
 | `image_summary` | Aggregated counts per registry host (`summary` remains as the compatibility name) |
 | `list_scalers` | List KubeCloudScaler cards for a portal |
 
-Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `alerts`, `images`, `scalers`, and `sreportal://portal/{portal}/fqdn/{fqdn}`.
+Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `alerts`, `images`, `scalers`, and `sreportal://portal/{portal}/fqdn/{+fqdn}`.
 
 Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional `portal` defaults to `main`.
 

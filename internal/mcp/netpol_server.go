@@ -34,19 +34,23 @@ func (s *Server) registerNetpolTools() {
 		readOnlyTool("list_network_flows", "List network flows",
 			"List all network flows between services, databases, crons, and external endpoints "+
 				"derived from Kubernetes NetworkPolicies and FQDNNetworkPolicies. "+
-				"Returns nodes (services, databases, crons, externals) and edges (directional flows).",
+				"Returns edges (directional flows) and the nodes (services, databases, crons, externals) they connect. "+
+				"limit and cursor page the edges: total and total_edges count every matching edge, "+
+				"while nodes and total_nodes cover only the current page. "+
+				"Nodes without a matching edge are omitted, so an empty result does not mean the service is unknown; "+
+				"use get_service_flows to inspect one service.",
 			mcp.WithString("portal",
 				mcp.Description("Filter by portal name (empty for all)"),
 			),
 			mcp.WithString("namespace",
-				mcp.Description("Filter nodes by Kubernetes namespace"),
+				mcp.Description("Filter nodes by Kubernetes namespace. Flows to other namespaces are omitted"),
 			),
 			mcp.WithString("search",
 				mcp.Description("Search by service name, group, or namespace (substring match). "+
 					"Also includes direct neighbors (1 hop) of matching nodes."),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_network_flows", s.handleListFlows),
 	)

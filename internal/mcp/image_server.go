@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 
 	domainimage "github.com/golgoth31/sreportal/internal/domain/image"
 	domainimageregistry "github.com/golgoth31/sreportal/internal/domain/imageregistry"
@@ -47,8 +46,8 @@ func (s *Server) registerImageTools() {
 			mcp.WithString("tag_type",
 				mcp.Description("Filter by tag type: semver, commit, digest, latest, or other"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_images", s.handleListImages),
 	)
@@ -63,8 +62,8 @@ func (s *Server) registerImageTools() {
 			mcp.WithString("host",
 				mcp.Description("Filter by registry hostname (e.g. docker.io, ghcr.io)"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_upgrades", s.handleListUpgrades),
 	)
@@ -82,8 +81,8 @@ func (s *Server) registerImageTools() {
 			mcp.WithString("change_type",
 				mcp.Description("Filter by change_type: mutated or injected (default: both)"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_mutations", s.handleListMutations),
 	)
@@ -95,8 +94,8 @@ func (s *Server) registerImageTools() {
 			mcp.WithString("portal",
 				mcp.Description("Portal name (portalRef) to summarize"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("image_summary", s.handleSummary),
 	)
@@ -105,8 +104,8 @@ func (s *Server) registerImageTools() {
 			mcp.WithString("portal",
 				mcp.Description("Portal name (portalRef) to summarize"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("summary", s.handleSummary),
 	)
@@ -172,17 +171,7 @@ func (s *Server) handleListImages(ctx context.Context, request mcp.CallToolReque
 
 	results := make([]ImageResult, 0, len(views))
 	for _, v := range views {
-		workloads := make([]ImageWorkloadResult, 0, len(v.Workloads))
-		for _, w := range v.Workloads {
-			workloads = append(workloads, ImageWorkloadResult{
-				Kind:      w.Kind,
-				Namespace: w.Namespace,
-				Name:      w.Name,
-				Container: w.Container,
-				Source:    string(w.Source),
-			})
-		}
-		results = append(results, toImageResult(v, workloads))
+		results = append(results, toImageResult(v, mcpWorkloads(v.Workloads)))
 	}
 
 	sortImageResults(results)
@@ -193,7 +182,7 @@ func (s *Server) handleListImages(ctx context.Context, request mcp.CallToolReque
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d image(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("image(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 // toImageResult lifts an ImageView + workloads slice into the JSON-friendly
@@ -258,7 +247,7 @@ func (s *Server) handleListUpgrades(ctx context.Context, request mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d upgrade(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("upgrade(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -313,7 +302,7 @@ func (s *Server) handleListMutations(ctx context.Context, request mcp.CallToolRe
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d mutation(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("mutation(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 // HostSummary aggregates per-host counts for the summary tool.
@@ -345,38 +334,13 @@ func (s *Server) handleSummary(ctx context.Context, request mcp.CallToolRequest)
 		return mcp.NewToolResultError(fmt.Sprintf("failed to list images: %v", err)), nil
 	}
 
-	byHost := make(map[string]*HostSummary)
-	for _, v := range views {
-		h := byHost[v.Registry]
-		if h == nil {
-			h = &HostSummary{Host: v.Registry}
-			byHost[v.Registry] = h
-		}
-		h.Images++
-		if v.UpgradeAvailable {
-			h.Upgrades++
-		}
-		switch v.ChangeType {
-		case string(domainimageregistry.ChangeTypeMutated):
-			h.Mutated++
-		case string(domainimageregistry.ChangeTypeInjected):
-			h.Injected++
-		}
-	}
-
-	out := make([]HostSummary, 0, len(byHost))
-	for _, h := range byHost {
-		out = append(out, *h)
-	}
-	// Deterministic order for diff-friendly tool output.
-	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
-	page := applyListPage(out, limit, offset, fingerprint)
+	page := applyListPage(hostSummariesFromViews(views), limit, offset, fingerprint)
 
 	jsonBytes, err := json.MarshalIndent(page, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Summary across %d host(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("registry host(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 // mcpWorkloads converts a domain WorkloadRef slice into the MCP wire format.

@@ -171,11 +171,11 @@ Templates:
 
 - `sreportal://portal/{portal}/status` — one object with `global_status` and `status_counts` as `get_platform_status` computes them for that portal, plus `components`, `incidents`, and `maintenances` arrays using the same element JSON as `list_components`, `list_incidents`, and `list_maintenances`. Incidents are those that are not resolved. Maintenances are those whose phase is `upcoming` or `in_progress`. Each of those three arrays is capped at 50.
 - `sreportal://portal/{portal}/alerts` — active alerts for that portal, using the same element JSON as `list_alerts` with `state=active`, capped at 50 Alertmanager resources.
-- `sreportal://portal/{portal}/fqdn/{fqdn}` — the same JSON `get_fqdn_details` returns today, only when that FQDN is present on the portal named in the URI. The `portal` field in the body is the URI portal. If the name exists only on another portal, the read fails as a missing resource. If several record types share the name on that portal, the body is the first match `get_fqdn_details` would return for that name.
+- `sreportal://portal/{portal}/fqdn/{+fqdn}` — the same JSON `get_fqdn_details` returns today, only when that FQDN is present on the portal named in the URI. The `portal` field in the body is the URI portal. If the name exists only on another portal, the read fails as a missing resource. If several record types share the name on that portal, the body is the first match `get_fqdn_details` would return for that name.
 - `sreportal://portal/{portal}/images` — the same host rows `image_summary` returns today for that portal, capped at 50 hosts.
-- `sreportal://portal/{portal}/scalers` — scaler cards for that portal, using the same element JSON as `list_scalers`, capped at 50 cards, or the same disabled-feature text `list_scalers` returns when `cloudScaler` is off.
+- `sreportal://portal/{portal}/scalers` — scaler cards for that portal, using the same element JSON as `list_scalers`, capped at 50 cards, with `portal`, `last_synced`, and `sync_error` beside them, or the same disabled-feature text `list_scalers` returns when `cloudScaler` is off.
 
-`{portal}` and `{fqdn}` are path segments. The handler rejects an empty segment, a slash inside a segment, and an unknown portal or FQDN as a missing resource. `resources/list` returns only `sreportal://portals`. Templates are discovered through `resources/templates/list`.
+`{portal}` and `{+fqdn}` are path segments, percent-decoded before lookup. The handler rejects an empty segment, a slash inside a segment, and an unknown portal or FQDN as a missing resource. `resources/list` returns only `sreportal://portals`. Templates are discovered through `resources/templates/list`.
 
 ## 11. Prompts
 
@@ -183,7 +183,7 @@ Each prompt is user-launched. `portal` is optional and defaults to `main`. The p
 
 - `portal_overview` — status, firing alerts, and failing DNS for one portal
 - `firing_alerts` — active alerts for one portal
-- `dns_failures` — FQDNs for one portal whose `sync_status` is `not_sync` or `not_available`
+- `dns_failures` — FQDNs for one portal whose `sync_status` is `notsync` or `notavailable`
 - `image_upgrades` — images with a newer semver for one portal
 - `failing_scalers` — scalers with failures for one portal
 
@@ -210,7 +210,7 @@ Go tests in `internal/mcp` cover:
 - `list_scalers` still reports a disabled `cloudScaler` portal.
 - Every tool definition carries the read-only annotations.
 - `resources/list` returns `sreportal://portals`, and each template in section 10 reads the matching portal data.
-- An unknown resource URI returns an error. A FQDN that exists only on another portal is a missing resource for `sreportal://portal/{portal}/fqdn/{fqdn}`.
+- An unknown resource URI returns an error. A FQDN that exists only on another portal is a missing resource for `sreportal://portal/{portal}/fqdn/{+fqdn}`.
 - `prompts/list` returns the five prompts, and `prompts/get` for `firing_alerts` mentions the portal and the alerts tool.
 - A legacy `initialize` followed by `tools/list` succeeds.
 - A `2026-07-28` `server/discover` and `tools/list` succeed on the Streamable HTTP handler.

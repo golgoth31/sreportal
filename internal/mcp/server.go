@@ -18,7 +18,10 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	domainalertmanager "github.com/golgoth31/sreportal/internal/domain/alertmanagerreadmodel"
@@ -55,7 +58,7 @@ type Server struct {
 	scalerReader      domainscaler.Reader
 }
 
-// Readers holds the read stores used by MCP tools.
+// Readers holds the read stores used by the MCP server. All are required.
 type Readers struct {
 	FQDN         domaindns.FQDNReader
 	Portal       domainportal.PortalReader
@@ -93,8 +96,38 @@ func readOnlyTool(name, title, description string, opts ...mcp.ToolOption) mcp.T
 	return mcp.NewTool(name, toolOpts...)
 }
 
-// NewServer creates the unified MCP server.
-func NewServer(r Readers) *Server {
+// missing returns the names of the unset readers.
+func (r Readers) missing() []string {
+	var names []string
+	for _, reader := range []struct {
+		name  string
+		unset bool
+	}{
+		{"FQDN", r.FQDN == nil},
+		{"Portal", r.Portal == nil},
+		{"Alerts", r.Alerts == nil},
+		{"Metrics", r.Metrics == nil},
+		{"Releases", r.Releases == nil},
+		{"Flows", r.Flows == nil},
+		{"Components", r.Components == nil},
+		{"Maintenances", r.Maintenances == nil},
+		{"Incidents", r.Incidents == nil},
+		{"Images", r.Images == nil},
+		{"Scalers", r.Scalers == nil},
+	} {
+		if reader.unset {
+			names = append(names, reader.name)
+		}
+	}
+	return names
+}
+
+// NewServer creates the unified MCP server. Every reader is required.
+func NewServer(r Readers) (*Server, error) {
+	if names := r.missing(); len(names) > 0 {
+		return nil, fmt.Errorf("missing MCP readers: %s", strings.Join(names, ", "))
+	}
+
 	s := &Server{
 		fqdnReader:        r.FQDN,
 		portalReader:      r.Portal,
@@ -151,14 +184,14 @@ func NewServer(r Readers) *Server {
 	s.registerResources()
 	s.registerPrompts()
 
-	return s
+	return s, nil
 }
 
 func (s *Server) registerDNSTools() {
 	s.mcpServer.AddTool(
 		readOnlyTool("search_fqdns", "Search FQDNs",
 			"Search for FQDNs (Fully Qualified Domain Names) in the SRE Portal. "+
-				"Returns a list of DNS entries matching the search criteria.",
+				"Returns a list of DNS entries matching the search criteria, one per name and record type.",
 			mcp.WithString("query",
 				mcp.Description("Search query to filter FQDNs by name (substring match)"),
 			),
@@ -174,8 +207,8 @@ func (s *Server) registerDNSTools() {
 			mcp.WithString("namespace",
 				mcp.Description("Filter by Kubernetes namespace"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("search_fqdns", s.handleSearchFQDNs),
 	)
@@ -185,8 +218,8 @@ func (s *Server) registerDNSTools() {
 			"List all available portals in the SRE Portal. "+
 				"Portals are entry points that group DNS entries together. "+
 				"For remote portals, includes remoteSync (lastSyncTime, lastSyncError, remoteTitle, fqdnCount) when status is available.",
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_portals", s.handleListPortals),
 	)
@@ -220,6 +253,40 @@ func withToolMetrics(toolName string, handler server.ToolHandlerFunc) server.Too
 	}
 }
 
+func withResourceMetrics(name string, handler server.ResourceTemplateHandlerFunc) func(context.Context, mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+	return func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+		metrics.MCPResourceReadsTotal.WithLabelValues(mcpMetricsServer, name).Inc()
+
+		contents, err := handler(ctx, request)
+		if err != nil {
+			metrics.MCPResourceReadErrorsTotal.WithLabelValues(mcpMetricsServer, name).Inc()
+			logger := log.FromContext(ctx).WithName("mcp")
+			if errors.Is(err, server.ErrResourceNotFound) {
+				logger.Info("resource not found", "resource", name, "uri", request.Params.URI)
+			} else {
+				logger.Error(err, "resource read failed", "resource", name, "uri", request.Params.URI)
+			}
+		}
+
+		return contents, err
+	}
+}
+
+func withPromptMetrics(name string, handler server.PromptHandlerFunc) server.PromptHandlerFunc {
+	return func(ctx context.Context, request mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		metrics.MCPPromptGetsTotal.WithLabelValues(mcpMetricsServer, name).Inc()
+
+		result, err := handler(ctx, request)
+		if err != nil {
+			metrics.MCPPromptGetErrorsTotal.WithLabelValues(mcpMetricsServer, name).Inc()
+			// Prompt handlers fail only on invalid arguments.
+			log.FromContext(ctx).WithName("mcp").Info("prompt rejected", "prompt", name, "reason", err.Error())
+		}
+
+		return result, err
+	}
+}
+
 // ServeStdio starts the MCP server using stdio transport.
 func (s *Server) ServeStdio() error {
 	return server.ServeStdio(s.mcpServer)
@@ -228,4 +295,25 @@ func (s *Server) ServeStdio() error {
 // Handler returns an http.Handler for the MCP Streamable HTTP transport.
 func (s *Server) Handler() http.Handler {
 	return server.NewStreamableHTTPServer(s.mcpServer)
+}
+
+// HTTPPath is the endpoint of the MCP Streamable HTTP transport.
+const HTTPPath = "/mcp"
+
+// HTTPAliases returns the former per-domain paths. They serve the same catalog
+// as HTTPPath so that existing client configurations keep working.
+func HTTPAliases() []string {
+	return []string{
+		"/mcp/dns", "/mcp/alerts", "/mcp/metrics", "/mcp/releases",
+		"/mcp/netpol", "/mcp/status", "/mcp/image", "/mcp/scalers",
+	}
+}
+
+// Mount registers one shared handler on HTTPPath and every alias.
+func (s *Server) Mount(mount func(path string, handler http.Handler)) {
+	handler := s.Handler()
+	mount(HTTPPath, handler)
+	for _, alias := range HTTPAliases() {
+		mount(alias, handler)
+	}
 }

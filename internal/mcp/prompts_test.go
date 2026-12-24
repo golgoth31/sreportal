@@ -76,12 +76,12 @@ var _ = Describe("operator prompts", func() {
 	})
 
 	It("lists five prompts and renders firing_alerts for the default portal", func() {
-		s := NewServer(Readers{})
+		s := newTestServer(Readers{})
 		Expect(s.mcpServer.ListPrompts()).To(HaveLen(5))
 		result, err := s.promptResult(ctx, "firing_alerts", map[string]string{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(result.Messages[0].Content).To(ContainSubstring("main"))
-		Expect(result.Messages[0].Content).To(ContainSubstring("list_alerts"))
+		Expect(result.Messages[0].Content).To(ContainSubstring(toolListAlerts))
 		Expect(result.Messages[0].Content).To(Equal(
 			"Show active alerts for portal main. Call list_alerts with portal=main and state=active, and follow next_cursor while has_more is true. You may also read sreportal://portal/main/alerts.",
 		))
@@ -89,20 +89,20 @@ var _ = Describe("operator prompts", func() {
 	})
 
 	It("rejects an unknown prompt argument", func() {
-		s := NewServer(Readers{})
-		_, err := s.promptResult(ctx, "firing_alerts", map[string]string{"region": "eu"})
+		s := newTestServer(Readers{})
+		_, err := s.promptResult(ctx, "firing_alerts", map[string]string{keyRegion: "eu"})
 		Expect(err).To(HaveOccurred())
 	})
 
 	It("rejects an unknown prompt argument with invalid params", func() {
-		s := NewServer(Readers{})
+		s := newTestServer(Readers{})
 		payload, err := json.Marshal(map[string]any{
 			keyJSONRPC: jsonrpc20,
 			"id":       1,
 			keyMethod:  "prompts/get",
 			keyParams: map[string]any{
 				keyName:     "firing_alerts",
-				"arguments": map[string]string{"region": "eu"},
+				"arguments": map[string]string{keyRegion: "eu"},
 			},
 		})
 		Expect(err).NotTo(HaveOccurred())
@@ -110,42 +110,29 @@ var _ = Describe("operator prompts", func() {
 		resp, ok := s.mcpServer.HandleMessage(ctx, payload).(mcp.JSONRPCError)
 		Expect(ok).To(BeTrue(), "expected JSONRPCError, got %T", s.mcpServer.HandleMessage(ctx, payload))
 		Expect(resp.Error.Code).To(Equal(mcp.INVALID_PARAMS))
-		Expect(resp.Error.Message).To(ContainSubstring("region"))
+		Expect(resp.Error.Message).To(ContainSubstring(keyRegion))
 	})
 
-	It("renders portal_overview with status, alerts, and DNS", func() {
-		s := NewServer(Readers{})
-		result, err := s.promptResult(ctx, "portal_overview", map[string]string{})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(result.Messages[0].Content).To(ContainSubstring("status"))
-		Expect(result.Messages[0].Content).To(ContainSubstring("alerts"))
-		Expect(result.Messages[0].Content).To(ContainSubstring("DNS"))
-	})
-
-	It("renders dns_failures with not_sync and not_available", func() {
-		s := NewServer(Readers{})
-		result, err := s.promptResult(ctx, "dns_failures", map[string]string{})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(result.Messages[0].Content).To(ContainSubstring("not_sync"))
-		Expect(result.Messages[0].Content).To(ContainSubstring("not_available"))
-	})
-
-	It("renders image_upgrades with list_upgrades", func() {
-		s := NewServer(Readers{})
-		result, err := s.promptResult(ctx, "image_upgrades", map[string]string{})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(result.Messages[0].Content).To(ContainSubstring("list_upgrades"))
-	})
-
-	It("renders failing_scalers with failing_only", func() {
-		s := NewServer(Readers{})
-		result, err := s.promptResult(ctx, "failing_scalers", map[string]string{})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(result.Messages[0].Content).To(ContainSubstring("failing_only"))
-	})
+	DescribeTable("names its tools and resources for the requested portal",
+		func(prompt string, want ...string) {
+			result, err := newTestServer(Readers{}).promptResult(ctx, prompt, map[string]string{keyPortal: portalProd})
+			Expect(err).NotTo(HaveOccurred())
+			for _, text := range want {
+				Expect(result.Messages[0].Content).To(ContainSubstring(text))
+			}
+			Expect(result.Messages[0].Content).NotTo(ContainSubstring(portalMain))
+		},
+		Entry(nil, "portal_overview", "get_platform_status with portal=prod", "list_alerts with portal=prod",
+			"search_fqdns with portal=prod", "sreportal://portal/prod/status", "notsync or notavailable"),
+		Entry(nil, "firing_alerts", "list_alerts with portal=prod and state=active", "sreportal://portal/prod/alerts"),
+		Entry(nil, "dns_failures", "search_fqdns with portal=prod", "notsync or notavailable"),
+		Entry(nil, "image_upgrades", "list_upgrades with portal=prod", "sreportal://portal/prod/images"),
+		Entry(nil, "failing_scalers", "list_scalers with portal=prod and failing_only=true",
+			"sreportal://portal/prod/scalers", "sync_error"),
+	)
 
 	It("substitutes a custom portal and treats an empty portal as main", func() {
-		s := NewServer(Readers{})
+		s := newTestServer(Readers{})
 		custom, err := s.promptResult(ctx, "firing_alerts", map[string]string{keyPortal: portalProd})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(custom.Messages[0].Content).To(Equal(
@@ -158,7 +145,7 @@ var _ = Describe("operator prompts", func() {
 	})
 
 	It("registers the five prompt names with an optional portal argument", func() {
-		s := NewServer(Readers{})
+		s := newTestServer(Readers{})
 		listed := s.mcpServer.ListPrompts()
 		Expect(listed).To(HaveKey("portal_overview"))
 		Expect(listed).To(HaveKey("firing_alerts"))

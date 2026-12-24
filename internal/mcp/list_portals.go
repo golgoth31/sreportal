@@ -62,29 +62,7 @@ func (s *Server) handleListPortals(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultText("No portals found."), nil
 	}
 
-	results := make([]PortalResult, 0, len(views))
-	for _, v := range views {
-		result := PortalResult{
-			Name:      v.Name,
-			Namespace: v.Namespace,
-			Title:     v.Title,
-			Main:      v.Main,
-			SubPath:   v.SubPath,
-			Ready:     v.Ready,
-			RemoteURL: v.URL,
-		}
-		if v.RemoteSync != nil {
-			result.RemoteSync = &RemoteSyncResult{
-				LastSyncTime:  v.RemoteSync.LastSyncTime,
-				LastSyncError: v.RemoteSync.LastSyncError,
-				RemoteTitle:   v.RemoteSync.RemoteTitle,
-				FQDNCount:     v.RemoteSync.FQDNCount,
-			}
-		}
-		results = append(results, result)
-	}
-
-	sortPortalResults(results)
+	results := portalResultsFromViews(views)
 	page := applyListPage(results, limit, offset, fingerprint)
 
 	jsonBytes, err := json.MarshalIndent(page, "", "  ")
@@ -92,5 +70,5 @@ func (s *Server) handleListPortals(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d portal(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("portal(s)", page.Count, page.Total, jsonBytes)), nil
 }

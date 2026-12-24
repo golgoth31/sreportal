@@ -62,26 +62,7 @@ func (s *Server) handleGetFQDNDetails(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultError(fmt.Sprintf("failed to get FQDN details: %v", err)), nil
 	}
 
-	groupName := ""
-	if len(view.Groups) > 0 {
-		groupName = view.Groups[0]
-	}
-
-	details := FQDNDetails{
-		Name:        view.Name,
-		Source:      string(view.Source),
-		Group:       groupName,
-		Description: view.Description,
-		RecordType:  view.RecordType,
-		Targets:     view.Targets,
-		SyncStatus:  view.SyncStatus,
-		Portal:      view.FirstPortal(),
-		Namespace:   view.Namespace,
-		DNSResource: fmt.Sprintf("%s/%s", view.Namespace, view.FirstPortal()),
-	}
-	if !view.LastSeen.IsZero() {
-		details.LastSeen = view.LastSeen.Format("2006-01-02T15:04:05Z07:00")
-	}
+	details := fqdnDetailsFromView(view, view.FirstPortal())
 
 	jsonBytes, err := json.MarshalIndent(details, "", "  ")
 	if err != nil {

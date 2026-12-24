@@ -30,14 +30,16 @@ These alias paths serve the same server and the same catalog. They exist so exis
 
 List tools take `limit` (integer, default 50, max 200) and `cursor` (opaque string from the previous page). Omitting `limit` returns 50 items. Follow `next_cursor` while `has_more` is true. Detail tools stay unpaged: `get_fqdn_details`, `get_service_flows`, and `get_platform_status`.
 
-`list_network_flows` pages edges and returns the nodes those edges touch, so each page is a usable subgraph.
+`list_network_flows` pages edges and returns the nodes those edges touch, so each page is a usable subgraph. `total` and `total_edges` count every matching edge; `total_nodes` counts only the nodes on the current page. A node without a matching edge is omitted, and a `namespace` filter drops flows to other namespaces. Use `get_service_flows` to inspect one service.
+
+`search_fqdns` returns one row per name and record type. When you follow `next_cursor` on `list_releases`, pass the `day` returned with the first page.
 
 | Tool | Description | Parameters |
 |------|-------------|------------|
 | `list_portals` | List all available portals | `limit`, `cursor` |
 | `search_fqdns` | Search for FQDNs matching criteria | `query`, `source`, `group`, `portal`, `namespace`, `limit`, `cursor` |
 | `get_fqdn_details` | Get detailed info about a specific FQDN | `fqdn` (required) |
-| `list_alerts` | List Alertmanager resources and their active alerts | `portal`, `namespace`, `search`, `state`, `limit`, `cursor` |
+| `list_alerts` | List Alertmanager resources with their alerts, in every state unless `state` is set | `portal`, `namespace`, `search`, `state`, `limit`, `cursor` |
 | `list_metrics` | List Prometheus metrics from the operator's metrics registry | `subsystem`, `search`, `limit`, `cursor` |
 | `list_releases` | List release entries for a day. Response includes `previous_day` and `next_day` | `day` (optional, YYYY-MM-DD; defaults to the latest day with data), `portal` (defaults to `main`), `limit`, `cursor` |
 | `list_network_flows` | List network flows (nodes and directional edges) between services, databases, crons, and external endpoints | `portal`, `namespace`, `search`, `limit`, `cursor` |
@@ -51,20 +53,20 @@ List tools take `limit` (integer, default 50, max 200) and `cursor` (opaque stri
 | `list_mutations` | List images whose runtime form differs from the workload template | `portal`, `host`, `change_type`, `limit`, `cursor` |
 | `image_summary` | Aggregated counts per registry host for a portal | `portal`, `limit`, `cursor` |
 | `summary` | Compatibility name for `image_summary`. Same handler and pagination | `portal`, `limit`, `cursor` |
-| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards for a portal. Returns nothing when `cloudScaler` is disabled | `portal` (defaults to `main`), `search`, `kind`, `failing_only`, `limit`, `cursor` |
+| `list_scalers` | List KubeCloudScaler `K8s`, `Gcp`, and `Flow` cards for a portal. Returns a disabled-feature message when `cloudScaler` is off | `portal` (defaults to `main`), `search`, `kind`, `failing_only`, `limit`, `cursor` |
 
 ## Resources
 
-`resources/list` returns `sreportal://portals`. Templates are discovered through `resources/templates/list`. MIME type is `application/json`. A resource read is a bounded snapshot: collections inside a snapshot return the first 50 entries, plus `truncated: true` and the matching `total` when more exist.
+`resources/list` returns `sreportal://portals`. Templates are discovered through `resources/templates/list`. MIME type is `application/json`. `alerts`, `images`, and `scalers` return the first 50 `items`, plus `truncated: true` and `total` when more exist. `status` caps components, incidents, and maintenances at 50 each, and returns `truncated: true` with a `totals` map. `sreportal://portals` is not capped.
 
 | URI | Description |
 |-----|-------------|
 | `sreportal://portals` | Portal index. Returns a JSON array of portals. The `list_portals` tool returns a paged object with `items`, `total`, `count`, and `has_more` |
 | `sreportal://portal/{portal}/status` | Status snapshot: `global_status`, `status_counts`, components, unresolved incidents, and upcoming or in-progress maintenances |
-| `sreportal://portal/{portal}/alerts` | Active alerts for one portal |
+| `sreportal://portal/{portal}/alerts` | Active alerts for one portal. The cap counts Alertmanager resources, not the alerts inside each one |
 | `sreportal://portal/{portal}/images` | Image registry host summary for one portal |
-| `sreportal://portal/{portal}/scalers` | Scaler cards for one portal, or the disabled-feature text when `cloudScaler` is off |
-| `sreportal://portal/{portal}/fqdn/{fqdn}` | FQDN details for one name on one portal. Missing when that name is absent from the named portal |
+| `sreportal://portal/{portal}/scalers` | Scaler cards for one portal with `last_synced` and `sync_error`, or an object with a `message` when `cloudScaler` is off |
+| `sreportal://portal/{portal}/fqdn/{+fqdn}` | FQDN details for one name on one portal. A wildcard name works as `*.example.com` or `%2A.example.com`. Missing when that name is absent from the named portal |
 
 ## Prompts
 
@@ -74,7 +76,7 @@ Each prompt is user-launched. `portal` is optional and defaults to `main`.
 |--------|-------------|
 | `portal_overview` | Status, firing alerts, and failing DNS for one portal |
 | `firing_alerts` | Active alerts for one portal |
-| `dns_failures` | FQDNs for one portal whose `sync_status` is `not_sync` or `not_available` |
+| `dns_failures` | FQDNs for one portal whose `sync_status` is `notsync` or `notavailable` |
 | `image_upgrades` | Images with a newer semver for one portal |
 | `failing_scalers` | Scalers with failures for one portal |
 

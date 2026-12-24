@@ -52,8 +52,8 @@ func (s *Server) registerScalerTools() {
 				mcp.Description("When true, keep only failing scalers: failed rows, "+
 					"a Flow step with failures, or a Ready condition of False"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_scalers", s.handleListScalers),
 	)
@@ -178,9 +178,11 @@ func (s *Server) handleListScalers(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(fmt.Sprintf("failed to read scaler sync state: %v", err)), nil
 	}
 
-	out := ScalerListResult{Portal: portal, SyncError: state.Error, Items: make([]ScalerResult, 0, len(views))}
-	if !state.LastSynced.IsZero() {
-		out.LastSynced = state.LastSynced.UTC().Format(time.RFC3339)
+	out := ScalerListResult{
+		Portal:     portal,
+		LastSynced: formatLastSynced(state),
+		SyncError:  state.Error,
+		Items:      make([]ScalerResult, 0, len(views)),
 	}
 	for _, v := range views {
 		if !matchesScalerView(v, search, kind, failingOnly) {
@@ -206,16 +208,20 @@ func (s *Server) handleListScalers(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d scaler(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("scaler(s)", page.Count, page.Total, jsonBytes)), nil
+}
+
+// formatLastSynced returns "" when the portal was never synced.
+func formatLastSynced(state domainscaler.SyncState) string {
+	if state.LastSynced.IsZero() {
+		return ""
+	}
+	return state.LastSynced.UTC().Format(time.RFC3339)
 }
 
 // cloudScalerEnabled reports whether portal has the cloudScaler feature. Like
-// the ScalerService gate, it is true without a portal reader or when the
-// portal is unknown.
+// the ScalerService gate, it is true when the portal is unknown.
 func (s *Server) cloudScalerEnabled(ctx context.Context, portal string) (bool, error) {
-	if s.portalReader == nil {
-		return true, nil
-	}
 	portals, err := s.portalReader.List(ctx, domainportal.PortalFilters{})
 	if err != nil {
 		return false, err

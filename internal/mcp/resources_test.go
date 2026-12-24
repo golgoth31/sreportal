@@ -158,7 +158,7 @@ var _ = Describe("portal resources", func() {
 		Expect(alerts.Replace(ctx, "default/am-main", domainalertmanager.AlertmanagerView{
 			Name: "am-main", Namespace: nsDefault, PortalRef: portalMain, Ready: true,
 			Alerts: []domainalertmanager.AlertView{
-				{Fingerprint: "fp-active", State: "active", Labels: map[string]string{keyAlertname: "APIDown"}},
+				{Fingerprint: "fp-active", State: stateActive, Labels: map[string]string{keyAlertname: "APIDown"}},
 				{Fingerprint: "fp-suppressed", State: "suppressed", Labels: map[string]string{keyAlertname: "Muted"}},
 			},
 		})).To(Succeed())
@@ -166,7 +166,7 @@ var _ = Describe("portal resources", func() {
 		comps = componentstore.NewComponentStore()
 		Expect(comps.Replace(ctx, "default/status", []domaincomponent.ComponentView{
 			{
-				Name: keyAPI, DisplayName: "API", Group: "core", PortalRef: portalMain,
+				Name: keyAPI, DisplayName: "API", Group: groupCore, PortalRef: portalMain,
 				DeclaredStatus: "operational", ComputedStatus: "degraded",
 			},
 		})).To(Succeed())
@@ -216,7 +216,7 @@ var _ = Describe("portal resources", func() {
 			Portal: portalMain, Kind: kindK8s, Name: scalerNightly,
 		})).To(Succeed())
 
-		s = NewServer(Readers{
+		s = newTestServer(Readers{
 			FQDN: store, Portal: pStore, Alerts: alerts, Components: comps,
 			Incidents: incidents, Maintenances: maints, Images: images, Scalers: scalers,
 		})
@@ -242,7 +242,7 @@ var _ = Describe("portal resources", func() {
 		Expect(resourceTemplateURIs(s, ctx)).To(ConsistOf(
 			"sreportal://portal/{portal}/status",
 			"sreportal://portal/{portal}/alerts",
-			"sreportal://portal/{portal}/fqdn/{fqdn}",
+			"sreportal://portal/{portal}/fqdn/{+fqdn}",
 			"sreportal://portal/{portal}/images",
 			"sreportal://portal/{portal}/scalers",
 		))
@@ -344,11 +344,11 @@ var _ = Describe("portal resources", func() {
 			Expect(capped.Replace(ctx, "default/"+name, domainalertmanager.AlertmanagerView{
 				Name: name, Namespace: nsDefault, PortalRef: portalMain, Ready: true,
 				Alerts: []domainalertmanager.AlertView{
-					{Fingerprint: name, State: "active", Labels: map[string]string{keyAlertname: name}},
+					{Fingerprint: name, State: stateActive, Labels: map[string]string{keyAlertname: name}},
 				},
 			})).To(Succeed())
 		}
-		cappedServer := NewServer(Readers{Portal: pStore, Alerts: capped})
+		cappedServer := newTestServer(Readers{Portal: pStore, Alerts: capped})
 
 		contents, err := cappedServer.readResource(ctx, "sreportal://portal/main/alerts")
 		Expect(err).NotTo(HaveOccurred())
@@ -386,7 +386,7 @@ var _ = Describe("portal resources", func() {
 			keyMethod:  methodResourcesRead,
 			keyParams: map[string]any{
 				keyURI: missingURI,
-				"_meta": map[string]any{
+				keyMeta: map[string]any{
 					metaProtocolVersion:    protoModern,
 					metaClientInfo:         map[string]any{keyName: clientModern, keyVersion: clientVersion},
 					metaClientCapabilities: map[string]any{},
@@ -438,7 +438,7 @@ var _ = Describe("portal resources", func() {
 			keyMethod:  methodResourcesRead,
 			keyParams: map[string]any{
 				keyURI: unknownURI,
-				"_meta": map[string]any{
+				keyMeta: map[string]any{
 					metaProtocolVersion:    protoModern,
 					metaClientInfo:         map[string]any{keyName: clientModern, keyVersion: clientVersion},
 					metaClientCapabilities: map[string]any{},

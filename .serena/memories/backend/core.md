@@ -11,7 +11,7 @@
 - Main portal auto-created in `--portal-namespace` (overridden by `POD_NAMESPACE`)
 - Webhooks require `SREPORTAL_CONTROLLER_SA` unless `ENABLE_WEBHOOKS=false`
 - Auth optional: API key via `HEADER_API_KEY`, JWT from operator config; disabled auth leaves write endpoints open
-- MCP streamable-http mounts: `/mcp`, `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`
+- MCP streamable-http mounts: `/mcp`, `/mcp/dns`, `/mcp/alerts`, `/mcp/metrics`, `/mcp/releases`, `/mcp/netpol`, `/mcp/status`, `/mcp/image`, `/mcp/scalers` (one server; the subpaths are aliases)
 
 ## DNS contract
 - `DNSRecord.spec.entries` is canonical for `origin=auto` and `origin=manual`

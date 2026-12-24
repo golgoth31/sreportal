@@ -19,6 +19,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -53,15 +54,16 @@ func (s *Server) registerReleasesTools() {
 	s.mcpServer.AddTool(
 		readOnlyTool("list_releases", "List releases",
 			"List release entries from the SRE Portal release tracker. "+
-				"Returns entries for a specific day with navigation to adjacent days.",
+				"Returns entries for a specific day with navigation to adjacent days. "+
+				"When following next_cursor, pass the day returned with the first page.",
 			mcp.WithString("day",
 				mcp.Description("Day to list releases for (YYYY-MM-DD format, defaults to latest)"),
 			),
 			mcp.WithString("portal",
 				mcp.Description("Portal metadata.name (defaults to main)"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_releases", s.handleListReleases),
 	)
@@ -69,6 +71,7 @@ func (s *Server) registerReleasesTools() {
 
 func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	day := request.GetString("day", "")
+	dayOmitted := day == ""
 	portal := request.GetString("portal", "")
 	if portal == "" {
 		portal = portalctrl.MainPortalName
@@ -80,7 +83,7 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 	}
 
 	// If no day specified, use the latest
-	if day == "" {
+	if dayOmitted {
 		days, err := s.releaseReader.ListDays(ctx, portal)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("failed to list days: %v", err)), nil
@@ -95,6 +98,11 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 		argPortal: portal,
 		"day":     day,
 	})
+	if dayOmitted && errors.Is(err, errCursorMismatch) {
+		return mcp.NewToolResultError(fmt.Sprintf(
+			"%v: day was omitted and resolved to %s; pass the day returned with the first page", err, day,
+		)), nil
+	}
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -154,5 +162,5 @@ func (s *Server) handleListReleases(ctx context.Context, request mcp.CallToolReq
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Releases for %s (%d entries):\n\n%s", day, page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Releases for %s. %s", day, foundText("release(s)", page.Count, page.Total, jsonBytes))), nil
 }

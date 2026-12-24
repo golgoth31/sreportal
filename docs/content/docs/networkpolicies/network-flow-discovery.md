@@ -143,7 +143,7 @@ Network-flow tools are served by the unified `sreportal` MCP server at `/mcp`. A
 | `list_network_flows` | List nodes and edges in the flow graph. Pages edges and returns the nodes those edges touch | `portal`, `namespace`, `search`, `limit` (default 50, max 200), `cursor` |
 | `get_service_flows` | Get incoming/outgoing flows for a specific service. Unpaged detail tool | `service` (required), `portal` |
 
-The same server also exposes `image_summary` (compatibility name `summary`) and the rest of the unified catalog. Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{fqdn}`. Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional prompt `portal` defaults to `main`.
+The same server also exposes `image_summary` (compatibility name `summary`) and the rest of the unified catalog. Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{+fqdn}`. Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional prompt `portal` defaults to `main`.
 
 ## Kubernetes API calls
 

@@ -30,62 +30,89 @@ import (
 )
 
 func TestParseListPageDefaultsAndRejects(t *testing.T) {
-	limit, cursor, err := parseListPage(newCallToolRequest("search_fqdns", map[string]any{}))
+	limit, cursor, err := parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{}))
 	if err != nil || limit != 50 || cursor != "" {
 		t.Fatalf("default page = %d %q %v", limit, cursor, err)
 	}
-	_, _, err = parseListPage(newCallToolRequest("search_fqdns", map[string]any{keyLimit: 0}))
+	_, _, err = parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: 0}))
 	if err == nil {
 		t.Fatal("limit 0 must fail")
 	}
-	_, _, err = parseListPage(newCallToolRequest("search_fqdns", map[string]any{keyLimit: 201}))
+	_, _, err = parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: 201}))
 	if err == nil {
 		t.Fatal("limit 201 must fail")
 	}
 }
 
 func TestListCursorBindsToolAndFilters(t *testing.T) {
-	fp := listFingerprint("search_fqdns", map[string]string{keyQuery: keyAPI})
+	fp := listFingerprint(toolSearchFQDNs, map[string]string{keyQuery: keyAPI})
 	cursor := encodeListCursor(50, fp)
 	offset, err := decodeListCursor(cursor, fp)
 	if err != nil || offset != 50 {
 		t.Fatalf("decode = %d %v", offset, err)
 	}
-	other := listFingerprint("list_alerts", map[string]string{keyQuery: keyAPI})
+	other := listFingerprint(toolListAlerts, map[string]string{keyQuery: keyAPI})
 	if _, err := decodeListCursor(cursor, other); err == nil {
 		t.Fatal("cursor from another tool must fail")
 	}
-	changed := listFingerprint("search_fqdns", map[string]string{keyQuery: "web"})
+	changed := listFingerprint(toolSearchFQDNs, map[string]string{keyQuery: "web"})
 	if _, err := decodeListCursor(cursor, changed); err == nil {
 		t.Fatal("cursor with different filters must fail")
 	}
 }
 
-func TestResolvedPortalFingerprintMatchesMain(t *testing.T) {
-	omitted := listFingerprint("list_releases", map[string]string{keyPortal: portalMain, keyDay: "2026-12-24"})
-	explicit := listFingerprint("list_releases", map[string]string{keyPortal: portalMain, keyDay: "2026-12-24"})
-	if omitted != explicit {
-		t.Fatal("resolved portal main must fingerprint the same")
+func TestOmittedPortalSharesCursorWithMain(t *testing.T) {
+	s := newTestServer(seededReaders(t))
+	cursor := encodeListCursor(0, listFingerprint(toolListReleases, map[string]string{
+		keyPortal: portalMain, keyDay: day20260322,
+	}))
+	for _, args := range []map[string]any{
+		{keyCursor: cursor},
+		{keyCursor: cursor, keyPortal: portalMain},
+	} {
+		if result := callTool(t, s, toolListReleases, args); result.IsError {
+			t.Fatalf("args %v: %s", args, extractTextContent(result))
+		}
+	}
+}
+
+func TestParseListPageRejectsWrongTypes(t *testing.T) {
+	for _, args := range []map[string]any{
+		{keyLimit: textABC}, {keyLimit: true}, {keyLimit: 10.7}, {keyLimit: 1e300},
+		{keyCursor: 50}, {keyCursor: 50.0}, {keyCursor: true},
+	} {
+		if _, _, err := parseListPage(newCallToolRequest(toolSearchFQDNs, args)); err == nil {
+			t.Fatalf("args %v must fail", args)
+		}
+	}
+	for _, args := range []map[string]any{{keyLimit: 10.0}, {keyLimit: "10"}} {
+		if limit, _, err := parseListPage(newCallToolRequest(toolSearchFQDNs, args)); err != nil || limit != 10 {
+			t.Fatalf("args %v = %d %v", args, limit, err)
+		}
+	}
+	limit, cursor, err := parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: nil, keyCursor: nil}))
+	if err != nil || limit != 50 || cursor != "" {
+		t.Fatalf("null arguments = %d %q %v", limit, cursor, err)
 	}
 }
 
 func TestParseListPageAcceptsBoundsAndCursor(t *testing.T) {
-	limit, cursor, err := parseListPage(newCallToolRequest("search_fqdns", map[string]any{keyLimit: 1, keyCursor: "abc"}))
-	if err != nil || limit != 1 || cursor != "abc" {
+	limit, cursor, err := parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: 1, keyCursor: textABC}))
+	if err != nil || limit != 1 || cursor != textABC {
 		t.Fatalf("page = %d %q %v", limit, cursor, err)
 	}
-	limit, _, err = parseListPage(newCallToolRequest("search_fqdns", map[string]any{keyLimit: 200}))
+	limit, _, err = parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: 200}))
 	if err != nil || limit != 200 {
 		t.Fatalf("max limit = %d %v", limit, err)
 	}
-	_, _, err = parseListPage(newCallToolRequest("search_fqdns", map[string]any{keyLimit: -1}))
+	_, _, err = parseListPage(newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: -1}))
 	if err == nil {
 		t.Fatal("negative limit must fail")
 	}
 }
 
 func TestDecodeListCursorRejectsMalformedAndNegative(t *testing.T) {
-	fp := listFingerprint("search_fqdns", map[string]string{keyQuery: keyAPI})
+	fp := listFingerprint(toolSearchFQDNs, map[string]string{keyQuery: keyAPI})
 	if _, err := decodeListCursor("not-a-cursor", fp); err == nil {
 		t.Fatal("malformed cursor must fail")
 	}
@@ -142,11 +169,11 @@ var _ = Describe("network flow pagination", func() {
 		for i := 0; i <= 51; i++ {
 			id := fmt.Sprintf("svc-%02d", i)
 			nodes = append(nodes, domainnetpol.FlowNode{
-				ID: id, Label: id, Namespace: nsDefault, NodeType: "service", Group: nsDefault,
+				ID: id, Label: id, Namespace: nsDefault, NodeType: keyService, Group: nsDefault,
 			})
 		}
 		nodes = append(nodes, domainnetpol.FlowNode{
-			ID: "isolated", Label: "isolated", Namespace: nsDefault, NodeType: "service", Group: nsDefault,
+			ID: "isolated", Label: "isolated", Namespace: nsDefault, NodeType: keyService, Group: nsDefault,
 		})
 
 		seededEdges := make([]domainnetpol.FlowEdge, 0, 51)
@@ -165,7 +192,7 @@ var _ = Describe("network flow pagination", func() {
 		Expect(store.ReplaceNodes(ctx, "nfd-page", "main", nodes)).To(Succeed())
 		Expect(store.ReplaceEdges(ctx, "nfd-page", "main", seededEdges)).To(Succeed())
 
-		server := NewServer(Readers{Flows: store})
+		server := newTestServer(Readers{Flows: store})
 		first, err := server.handleListFlows(ctx, newCallToolRequest("list_network_flows", map[string]any{}))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(isErrorResult(first)).To(BeFalse())

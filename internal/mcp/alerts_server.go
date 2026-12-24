@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 
 	domainalertmanager "github.com/golgoth31/sreportal/internal/domain/alertmanagerreadmodel"
@@ -31,8 +30,8 @@ import (
 func (s *Server) registerAlertTools() {
 	s.mcpServer.AddTool(
 		readOnlyTool("list_alerts", "List alerts",
-			"List active alerts from Alertmanager resources in the SRE Portal. "+
-				"Returns Alertmanager resources with their active alerts and labels.",
+			"List Alertmanager resources in the SRE Portal with their alerts and silences. "+
+				"Returns alerts in every state unless state is set; use state=active for firing alerts.",
 			mcp.WithString("portal",
 				mcp.Description("Filter by portal name (portalRef)"),
 			),
@@ -45,8 +44,8 @@ func (s *Server) registerAlertTools() {
 			mcp.WithString("state",
 				mcp.Description("Filter by alert state: active, suppressed, or unprocessed"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_alerts", s.handleListAlerts),
 	)
@@ -128,96 +127,15 @@ func (s *Server) handleListAlerts(ctx context.Context, request mcp.CallToolReque
 	}
 
 	searchLower := strings.ToLower(search)
-	results := make([]AlertmanagerResult, 0, len(views))
-
-	for _, v := range views {
-		alerts := make([]AlertResult, 0, len(v.Alerts))
-		for _, a := range v.Alerts {
-			if stateFilter != "" && a.State != stateFilter {
-				continue
-			}
-			if search != "" && !matchesAlertSearch(a, searchLower) {
-				continue
-			}
-
-			startsAt := ""
-			if !a.StartsAt.IsZero() {
-				startsAt = a.StartsAt.Format(timeFormat)
-			}
-			endsAt := ""
-			if a.EndsAt != nil && !a.EndsAt.IsZero() {
-				endsAt = a.EndsAt.Format(timeFormat)
-			}
-			updatedAt := ""
-			if !a.UpdatedAt.IsZero() {
-				updatedAt = a.UpdatedAt.Format(timeFormat)
-			}
-
-			alerts = append(alerts, AlertResult{
-				Fingerprint: a.Fingerprint,
-				Labels:      a.Labels,
-				Annotations: a.Annotations,
-				State:       a.State,
-				StartsAt:    startsAt,
-				EndsAt:      endsAt,
-				UpdatedAt:   updatedAt,
-				AlertName:   a.Labels["alertname"],
-				Receivers:   a.Receivers,
-				SilencedBy:  a.SilencedBy,
-			})
-		}
-
-		lastReconcile := ""
-		if v.LastReconcileTime != nil && !v.LastReconcileTime.IsZero() {
-			lastReconcile = v.LastReconcileTime.Format(timeFormat)
-		}
-
-		silences := make([]SilenceResult, 0, len(v.Silences))
-		for _, sil := range v.Silences {
-			matchers := make([]MatcherResult, 0, len(sil.Matchers))
-			for _, m := range sil.Matchers {
-				matchers = append(matchers, MatcherResult{
-					Name:    m.Name,
-					Value:   m.Value,
-					IsRegex: m.IsRegex,
-				})
-			}
-
-			silences = append(silences, SilenceResult{
-				ID:        sil.ID,
-				Matchers:  matchers,
-				StartsAt:  sil.StartsAt.Format(timeFormat),
-				EndsAt:    sil.EndsAt.Format(timeFormat),
-				Status:    sil.Status,
-				CreatedBy: sil.CreatedBy,
-				Comment:   sil.Comment,
-				UpdatedAt: sil.UpdatedAt.Format(timeFormat),
-			})
-		}
-
-		results = append(results, AlertmanagerResult{
-			Name:              v.Name,
-			Namespace:         v.Namespace,
-			PortalRef:         v.PortalRef,
-			LocalURL:          v.LocalURL,
-			RemoteURL:         v.RemoteURL,
-			Ready:             v.Ready,
-			LastReconcileTime: lastReconcile,
-			Alerts:            alerts,
-			Silences:          silences,
-		})
-	}
+	results := alertmanagerResultsFromViews(views, func(a domainalertmanager.AlertView) bool {
+		return (stateFilter == "" || a.State == stateFilter) &&
+			(search == "" || matchesAlertSearch(a, searchLower))
+	})
 
 	if len(results) == 0 {
 		return mcp.NewToolResultText("No Alertmanager resources or alerts found matching the criteria."), nil
 	}
 
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Namespace != results[j].Namespace {
-			return results[i].Namespace < results[j].Namespace
-		}
-		return results[i].Name < results[j].Name
-	})
 	page := applyListPage(results, limit, offset, fingerprint)
 
 	jsonBytes, err := json.MarshalIndent(page, "", "  ")
@@ -225,7 +143,7 @@ func (s *Server) handleListAlerts(ctx context.Context, request mcp.CallToolReque
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal results: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d Alertmanager resource(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("Alertmanager resource(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 func matchesAlertSearch(a domainalertmanager.AlertView, searchLower string) bool {

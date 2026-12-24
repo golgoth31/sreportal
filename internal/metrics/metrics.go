@@ -42,6 +42,8 @@ const (
 	labelSourceType = "source_type"
 	labelSource     = "source"
 	labelTool       = "tool"
+	labelResource   = "resource"
+	labelPrompt     = "prompt"
 	labelHost       = "host"
 	labelNamespace  = "namespace"
 	labelResult     = "result"
@@ -525,6 +527,50 @@ var (
 		[]string{labelServer, labelTool},
 	)
 
+	// MCPResourceReadsTotal counts MCP resource reads by server and resource name.
+	MCPResourceReadsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: subsystemMCP,
+			Name:      "resource_reads_total",
+			Help:      "Total number of MCP resource reads by server and resource name.",
+		},
+		[]string{labelServer, labelResource},
+	)
+
+	// MCPResourceReadErrorsTotal counts MCP resource read errors by server and resource name.
+	MCPResourceReadErrorsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: subsystemMCP,
+			Name:      "resource_read_errors_total",
+			Help:      "Total number of MCP resource read errors by server and resource name.",
+		},
+		[]string{labelServer, labelResource},
+	)
+
+	// MCPPromptGetsTotal counts MCP prompt requests by server and prompt name.
+	MCPPromptGetsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: subsystemMCP,
+			Name:      "prompt_gets_total",
+			Help:      "Total number of MCP prompt requests by server and prompt name.",
+		},
+		[]string{labelServer, labelPrompt},
+	)
+
+	// MCPPromptGetErrorsTotal counts MCP prompt request errors by server and prompt name.
+	MCPPromptGetErrorsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: subsystemMCP,
+			Name:      "prompt_get_errors_total",
+			Help:      "Total number of MCP prompt request errors by server and prompt name.",
+		},
+		[]string{labelServer, labelPrompt},
+	)
+
 	// MCPSessionsActive tracks the number of active legacy MCP sessions.
 	MCPSessionsActive = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
@@ -688,6 +734,10 @@ func init() {
 		MCPToolCallsTotal,
 		MCPToolCallDuration,
 		MCPToolCallErrorsTotal,
+		MCPResourceReadsTotal,
+		MCPResourceReadErrorsTotal,
+		MCPPromptGetsTotal,
+		MCPPromptGetErrorsTotal,
 		MCPSessionsActive,
 		// Image registry
 		ImageRegistryEntriesTotal,

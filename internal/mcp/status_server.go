@@ -38,8 +38,8 @@ func (s *Server) registerStatusTools() {
 			"List platform components with their operational status from the SRE Portal status page.",
 			mcp.WithString("portal", mcp.Description("Filter by portal name (portalRef)")),
 			mcp.WithString("group", mcp.Description("Filter by component group name")),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_components", s.handleListComponents),
 	)
@@ -49,8 +49,8 @@ func (s *Server) registerStatusTools() {
 			"List scheduled maintenance windows from the SRE Portal status page.",
 			mcp.WithString("portal", mcp.Description("Filter by portal name (portalRef)")),
 			mcp.WithString("phase", mcp.Description("Filter by phase: upcoming, in_progress, or completed")),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_maintenances", s.handleListMaintenances),
 	)
@@ -60,8 +60,8 @@ func (s *Server) registerStatusTools() {
 			"List declared incidents from the SRE Portal status page.",
 			mcp.WithString("portal", mcp.Description("Filter by portal name (portalRef)")),
 			mcp.WithString("phase", mcp.Description("Filter by phase: investigating, identified, monitoring, or resolved")),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_incidents", s.handleListIncidents),
 	)
@@ -156,32 +156,7 @@ func (s *Server) handleListComponents(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultText("No components found."), nil
 	}
 
-	results := make([]ComponentResult, 0, len(views))
-	for _, v := range views {
-		cr := ComponentResult{
-			Name:            v.Name,
-			DisplayName:     v.DisplayName,
-			Description:     v.Description,
-			Group:           v.Group,
-			Link:            v.Link,
-			PortalRef:       v.PortalRef,
-			DeclaredStatus:  string(v.DeclaredStatus),
-			ComputedStatus:  string(v.ComputedStatus),
-			ActiveIncidents: v.ActiveIncidents,
-		}
-		if len(v.DailyWorstStatus) > 0 {
-			cr.DailyWorstStatus = make([]DailyStatusResult, len(v.DailyWorstStatus))
-			for j, d := range v.DailyWorstStatus {
-				cr.DailyWorstStatus[j] = DailyStatusResult{
-					Date:        d.Date,
-					WorstStatus: string(d.WorstStatus),
-				}
-			}
-		}
-		results = append(results, cr)
-	}
-
-	sortComponentResults(results)
+	results := componentResultsFromViews(views)
 	page := applyListPage(results, limit, offset, fingerprint)
 
 	jsonBytes, err := json.MarshalIndent(page, "", "  ")
@@ -189,7 +164,7 @@ func (s *Server) handleListComponents(ctx context.Context, request mcp.CallToolR
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d component(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("component(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -217,22 +192,7 @@ func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToo
 		return mcp.NewToolResultText("No maintenances found."), nil
 	}
 
-	results := make([]MaintenanceResult, 0, len(views))
-	for _, v := range views {
-		results = append(results, MaintenanceResult{
-			Name:           v.Name,
-			Title:          v.Title,
-			Description:    v.Description,
-			PortalRef:      v.PortalRef,
-			Components:     v.Components,
-			ScheduledStart: v.ScheduledStart.Format(timeFormat),
-			ScheduledEnd:   v.ScheduledEnd.Format(timeFormat),
-			AffectedStatus: v.AffectedStatus,
-			Phase:          string(v.Phase),
-		})
-	}
-
-	sortMaintenanceResults(results)
+	results := maintenanceResultsFromViews(views)
 	page := applyListPage(results, limit, offset, fingerprint)
 
 	jsonBytes, err := json.MarshalIndent(page, "", "  ")
@@ -240,7 +200,7 @@ func (s *Server) handleListMaintenances(ctx context.Context, request mcp.CallToo
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d maintenance(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("maintenance(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -268,39 +228,7 @@ func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRe
 		return mcp.NewToolResultText("No incidents found."), nil
 	}
 
-	results := make([]IncidentResult, 0, len(views))
-	for _, v := range views {
-		updates := make([]IncidentUpdateResult, 0, len(v.Updates))
-		for _, u := range v.Updates {
-			updates = append(updates, IncidentUpdateResult{
-				Timestamp: u.Timestamp.Format(timeFormat),
-				Phase:     string(u.Phase),
-				Message:   u.Message,
-			})
-		}
-		startedAt := ""
-		if !v.StartedAt.IsZero() {
-			startedAt = v.StartedAt.Format(timeFormat)
-		}
-		resolvedAt := ""
-		if !v.ResolvedAt.IsZero() {
-			resolvedAt = v.ResolvedAt.Format(timeFormat)
-		}
-		results = append(results, IncidentResult{
-			Name:            v.Name,
-			Title:           v.Title,
-			PortalRef:       v.PortalRef,
-			Components:      v.Components,
-			Severity:        string(v.Severity),
-			CurrentPhase:    string(v.CurrentPhase),
-			Updates:         updates,
-			StartedAt:       startedAt,
-			ResolvedAt:      resolvedAt,
-			DurationMinutes: v.DurationMinutes,
-		})
-	}
-
-	sortIncidentResults(results)
+	results := incidentResultsFromViews(views)
 	page := applyListPage(results, limit, offset, fingerprint)
 
 	jsonBytes, err := json.MarshalIndent(page, "", "  ")
@@ -308,7 +236,7 @@ func (s *Server) handleListIncidents(ctx context.Context, request mcp.CallToolRe
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d incident(s):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("incident(s)", page.Count, page.Total, jsonBytes)), nil
 }
 
 func (s *Server) handleGetPlatformStatus(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

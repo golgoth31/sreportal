@@ -82,7 +82,7 @@ Request-level metrics for the web server (Connect API, MCP, static files).
 | `sreportal_http_request_duration_seconds` | Histogram | `method`, `handler` | HTTP request latency distribution |
 | `sreportal_http_requests_in_flight` | Gauge | — | Number of HTTP requests currently being processed |
 
-The `handler` label uses low-cardinality values: `connect` (gRPC/Connect API), `mcp` (MCP servers), `api` (health endpoints), `swagger` (Swagger UI), `static` (web UI files).
+The `handler` label uses low-cardinality values: `connect` (gRPC/Connect API), `mcp` (MCP server), `api` (health endpoints), `swagger` (Swagger UI), `static` (web UI files).
 
 ### MCP Server Metrics
 
@@ -93,6 +93,10 @@ Track MCP tool usage and legacy session activity. The `server` label is `sreport
 | `sreportal_mcp_tool_calls_total` | Counter | `server`, `tool` | MCP tool invocations (`server` is `sreportal`) |
 | `sreportal_mcp_tool_call_duration_seconds` | Histogram | `server`, `tool` | MCP tool call latency (`server` is `sreportal`) |
 | `sreportal_mcp_tool_call_errors_total` | Counter | `server`, `tool` | MCP tool call errors (`server` is `sreportal`) |
+| `sreportal_mcp_resource_reads_total` | Counter | `server`, `resource` | MCP resource reads by resource name, for example `portal-status` |
+| `sreportal_mcp_resource_read_errors_total` | Counter | `server`, `resource` | MCP resource read errors, missing resources included |
+| `sreportal_mcp_prompt_gets_total` | Counter | `server`, `prompt` | MCP prompt requests |
+| `sreportal_mcp_prompt_get_errors_total` | Counter | `server`, `prompt` | MCP prompt request errors |
 | `sreportal_mcp_sessions_active` | Gauge | `server` | Active legacy MCP sessions (`server` is `sreportal`) |
 
 ## Built-in Metrics

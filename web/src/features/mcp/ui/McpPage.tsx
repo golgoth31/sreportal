@@ -52,7 +52,7 @@ const MCP_TOOLS: McpTool[] = [
   {
     name: "search_fqdns",
     description:
-      "Search for FQDNs (Fully Qualified Domain Names) in the SRE Portal. Returns a list of DNS entries matching the search criteria.",
+      "Search for FQDNs (Fully Qualified Domain Names) in the SRE Portal. Returns a list of DNS entries matching the search criteria, one per name and record type.",
     filters: ["query", "source", "group", "portal", "namespace", "limit", "cursor"],
   },
   {
@@ -64,7 +64,7 @@ const MCP_TOOLS: McpTool[] = [
   {
     name: "list_alerts",
     description:
-      "List active alerts from Alertmanager resources. Returns Alertmanager resources with their active alerts and labels.",
+      "List Alertmanager resources with their alerts and silences. Returns alerts in every state unless state is set.",
     filters: ["portal", "namespace", "search", "state", "limit", "cursor"],
   },
   {
@@ -82,7 +82,7 @@ const MCP_TOOLS: McpTool[] = [
   {
     name: "list_network_flows",
     description:
-      "List network flows between services, databases, crons, and external endpoints. Pages edges and returns the nodes those edges touch, so each page is a usable subgraph.",
+      "List network flows between services, databases, crons, and external endpoints. Pages edges and returns the nodes those edges touch, so each page is a usable subgraph. total_nodes counts the current page only, and nodes without a matching edge are omitted.",
     filters: ["portal", "namespace", "search", "limit", "cursor"],
   },
   {
@@ -148,7 +148,7 @@ const MCP_TOOLS: McpTool[] = [
   {
     name: "list_scalers",
     description:
-      "List kubecloudscaler resources projected for a portal. Returns K8s, Gcp, and Flow cards with current period, ready status, success and failure rows, and Flow steps. portal defaults to main. Returns nothing when the portal has cloudScaler disabled.",
+      "List kubecloudscaler resources projected for a portal. Returns K8s, Gcp, and Flow cards with current period, ready status, success and failure rows, and Flow steps. portal defaults to main. Returns a disabled-feature message when the portal has cloudScaler off.",
     filters: ["portal", "search", "kind", "failing_only", "limit", "cursor"],
   },
 ];
@@ -161,7 +161,7 @@ const MCP_RESOURCES: McpResource[] = [
   {
     uri: "sreportal://portal/{portal}/status",
     description:
-      "Status snapshot for one portal: global_status, status_counts, components, unresolved incidents, and upcoming or in-progress maintenances. Collections are capped at 50.",
+      "Status snapshot for one portal: global_status, status_counts, components, unresolved incidents, and upcoming or in-progress maintenances. Each collection is capped at 50, with totals when truncated.",
   },
   {
     uri: "sreportal://portal/{portal}/alerts",
@@ -174,10 +174,10 @@ const MCP_RESOURCES: McpResource[] = [
   {
     uri: "sreportal://portal/{portal}/scalers",
     description:
-      "Scaler cards for one portal, capped at 50 cards, or the disabled-feature text when cloudScaler is off.",
+      "Scaler cards for one portal, capped at 50 cards, with last_synced and sync_error, or a message when cloudScaler is off.",
   },
   {
-    uri: "sreportal://portal/{portal}/fqdn/{fqdn}",
+    uri: "sreportal://portal/{portal}/fqdn/{+fqdn}",
     description:
       "FQDN details for one name on one portal. Missing when that name is absent from the named portal.",
   },
@@ -195,7 +195,7 @@ const MCP_PROMPTS: McpPrompt[] = [
   {
     name: "dns_failures",
     description:
-      "FQDNs for one portal whose sync_status is not_sync or not_available.",
+      "FQDNs for one portal whose sync_status is notsync or notavailable.",
   },
   {
     name: "image_upgrades",
@@ -205,7 +205,7 @@ const MCP_PROMPTS: McpPrompt[] = [
     name: "failing_scalers",
     description: "Scalers with failures for one portal.",
   },
-];;
+];
 
 function CopyableCode({
   id,
@@ -441,7 +441,8 @@ export function McpPage() {
           <h2 className="text-lg font-semibold">Resources</h2>
           <p className="text-muted-foreground text-xs mt-1">
             resources/list returns sreportal://portals. Templates are discovered
-            through resources/templates/list. Snapshots are capped at 50 entries.
+            through resources/templates/list. Portal snapshots cap each collection at 50 entries; the portal
+            index is not capped.
           </p>
         </div>
         <McpResourcesTable resources={MCP_RESOURCES} />

@@ -110,7 +110,9 @@ var _ = Describe("tied sort keys", func() {
 		Expect(store.Replace(ctx, "ns-a/status", []domaincomponent.ComponentView{
 			{Name: keyAPI, DisplayName: "API A", Group: tiedCore, PortalRef: portalMain},
 		})).To(Succeed())
-		server := NewServer(Readers{Components: store})
+		portals := portalstore.NewPortalStore()
+		Expect(portals.Replace(ctx, "ns/main", domainportal.PortalView{Name: portalMain})).To(Succeed())
+		server := newTestServer(Readers{Portal: portals, Components: store})
 
 		want := []string{portalMain + "/" + keyAPI, portalProd + "/" + keyAPI}
 		var first []string
@@ -120,7 +122,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListComponents(ctx, newCallToolRequest("list_components", args))
+				return server.handleListComponents(ctx, newCallToolRequest(toolListComponents, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "portal_ref") + "/" + jsonField(raw, "name")
 			})
@@ -150,7 +152,7 @@ var _ = Describe("tied sort keys", func() {
 		Expect(store.Replace(ctx, "ns-a/status", []domainincident.IncidentView{
 			{Name: keyAPI, Title: "Main API", PortalRef: portalMain, CurrentPhase: domainincident.PhaseInvestigating},
 		})).To(Succeed())
-		server := NewServer(Readers{Incidents: store})
+		server := newTestServer(Readers{Incidents: store})
 
 		want := []string{portalMain + "/" + keyAPI, portalProd + "/" + keyAPI}
 		for range 12 {
@@ -159,7 +161,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListIncidents(ctx, newCallToolRequest("list_incidents", args))
+				return server.handleListIncidents(ctx, newCallToolRequest(toolListIncidents, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "portal_ref") + "/" + jsonField(raw, "name")
 			})
@@ -185,7 +187,7 @@ var _ = Describe("tied sort keys", func() {
 				Phase: domainmaint.PhaseUpcoming,
 			},
 		})).To(Succeed())
-		server := NewServer(Readers{Maintenances: store})
+		server := newTestServer(Readers{Maintenances: store})
 
 		want := []string{portalMain + "/" + keyAPI, portalProd + "/" + keyAPI}
 		for range 12 {
@@ -194,7 +196,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListMaintenances(ctx, newCallToolRequest("list_maintenances", args))
+				return server.handleListMaintenances(ctx, newCallToolRequest(toolListMaintenances, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "portal_ref") + "/" + jsonField(raw, "name")
 			})
@@ -213,7 +215,7 @@ var _ = Describe("tied sort keys", func() {
 			{Portal: portalMain, Kind: kindK8s, Name: tiedWeb, UID: "uid-k8s"},
 			{Portal: portalMain, Kind: "Gcp", Name: tiedWeb, UID: "uid-gcp"},
 		}}
-		server := NewServer(Readers{Portal: pStore, Scalers: store})
+		server := newTestServer(Readers{Portal: pStore, Scalers: store})
 
 		want := []string{"Gcp/tied-web", kindK8s + "/tied-web"}
 		for range 12 {
@@ -222,7 +224,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListScalers(ctx, newCallToolRequest("list_scalers", args))
+				return server.handleListScalers(ctx, newCallToolRequest(toolListScalers, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "kind") + "/" + jsonField(raw, "name")
 			})
@@ -255,7 +257,7 @@ var _ = Describe("tied sort keys", func() {
 				Tag: tiedImageTag, TagType: domainimage.TagTypeSemver, OriginalImage: "main.example/api:v9.9.9",
 			},
 		})).To(Succeed())
-		server := NewServer(Readers{Images: store})
+		server := newTestServer(Readers{Images: store})
 
 		want := []string{"main.example/api:v9.9.9", "prod.example/api:v9.9.9"}
 		for range 12 {
@@ -264,7 +266,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListImages(ctx, newCallToolRequest("list_images", args))
+				return server.handleListImages(ctx, newCallToolRequest(toolListImages, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "original_image")
 			})
@@ -283,7 +285,7 @@ var _ = Describe("tied sort keys", func() {
 			{From: tiedSvcA, To: tiedSvcB, EdgeType: "observed"},
 			{From: tiedSvcA, To: tiedSvcB, EdgeType: "allowed"},
 		})).To(Succeed())
-		server := NewServer(Readers{Flows: store})
+		server := newTestServer(Readers{Flows: store})
 
 		want := []string{"allowed", "observed"}
 		for range 12 {
@@ -318,7 +320,7 @@ var _ = Describe("tied sort keys", func() {
 		Expect(store.Replace(ctx, "ns-a/main", domainportal.PortalView{
 			Name: portalMain, Namespace: "ns-a", Title: "Main A", Ready: true,
 		})).To(Succeed())
-		server := NewServer(Readers{Portal: store})
+		server := newTestServer(Readers{Portal: store})
 
 		want := []string{"ns-a", "ns-b"}
 		for range 12 {
@@ -327,7 +329,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListPortals(ctx, newCallToolRequest("list_portals", args))
+				return server.handleListPortals(ctx, newCallToolRequest(toolListPortals, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "namespace")
 			})
@@ -359,7 +361,7 @@ var _ = Describe("tied sort keys", func() {
 				Origin: "tied-ci", Date: same,
 			},
 		})).To(Succeed())
-		server := NewServer(Readers{Releases: store})
+		server := newTestServer(Readers{Releases: store})
 
 		want := []string{"rollback/v0.9.0", "tied-deploy/v1.0.0"}
 		for range 12 {
@@ -368,7 +370,7 @@ var _ = Describe("tied sort keys", func() {
 				if cursor != "" {
 					args[keyCursor] = cursor
 				}
-				return server.handleListReleases(ctx, newCallToolRequest("list_releases", args))
+				return server.handleListReleases(ctx, newCallToolRequest(toolListReleases, args))
 			}, func(raw json.RawMessage) string {
 				return jsonField(raw, "type") + "/" + jsonField(raw, "version")
 			})
@@ -384,14 +386,14 @@ var _ = Describe("tied sort keys", func() {
 		})).To(Succeed())
 		store := componentstore.NewComponentStore()
 		Expect(store.Replace(ctx, "ns-b/status", []domaincomponent.ComponentView{
-			{Name: tiedWeb, DisplayName: "Web", Group: "edge", PortalRef: portalMain},
+			{Name: tiedWeb, DisplayName: "Web", Group: groupEdge, PortalRef: portalMain},
 		})).To(Succeed())
 		Expect(store.Replace(ctx, "ns-a/status", []domaincomponent.ComponentView{
 			{Name: keyAPI, DisplayName: "Tied API", Group: tiedCore, PortalRef: portalMain},
 		})).To(Succeed())
-		server := NewServer(Readers{Portal: pStore, Components: store})
+		server := newTestServer(Readers{Portal: pStore, Components: store})
 
-		result, err := server.handleListComponents(ctx, newCallToolRequest("list_components", map[string]any{
+		result, err := server.handleListComponents(ctx, newCallToolRequest(toolListComponents, map[string]any{
 			keyPortal: portalMain, keyLimit: 50,
 		}))
 		Expect(err).NotTo(HaveOccurred())

@@ -35,7 +35,7 @@ const (
 	scalerNightwatch  = "nightwatch"
 	scalerOther       = "other"
 	portalProduction  = "production"
-	keySearch         = "search"
+	keySearch         = argSearch
 	keyPortal         = "portal"
 	keyFailingOnly    = "failing_only"
 	toolListScalers   = "list_scalers"
@@ -73,7 +73,7 @@ func TestListScalersTool(t *testing.T) {
 		}},
 	}))
 
-	server := NewServer(Readers{Scalers: store})
+	server := newTestServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal:      portalMain,
 		keyFailingOnly: true,
@@ -114,7 +114,7 @@ func TestListScalersToolKeepsFlowStepFailures(t *testing.T) {
 		}},
 	}))
 
-	server := NewServer(Readers{Scalers: store})
+	server := newTestServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal:      portalMain,
 		keyFailingOnly: true,
@@ -145,7 +145,7 @@ func TestListScalersToolFlowCountsFromSteps(t *testing.T) {
 		}},
 	}))
 
-	server := NewServer(Readers{Scalers: store})
+	server := newTestServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{
 		keyPortal: portalMain,
 	}))
@@ -182,7 +182,7 @@ func TestListScalersToolDefaultsToMainAndShowsDetails(t *testing.T) {
 		LastSynced: next, Error: "kubecloudscaler CRDs are not installed",
 	}))
 
-	server := NewServer(Readers{Scalers: store})
+	server := newTestServer(Readers{Scalers: store})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{}))
 	require.NoError(t, err)
 	require.False(t, isErrorResult(result))
@@ -211,7 +211,7 @@ func TestListScalersToolGatesOnFeature(t *testing.T) {
 	portals := portalstore.NewPortalStore()
 	require.NoError(t, portals.Replace(ctx, "ns/main", domainportal.PortalView{Name: portalMain, Main: true}))
 
-	server := NewServer(Readers{Scalers: store, Portal: portals})
+	server := newTestServer(Readers{Scalers: store, Portal: portals})
 	result, err := server.handleListScalers(ctx, newCallToolRequest(toolListScalers, map[string]any{keyPortal: portalMain}))
 	require.NoError(t, err)
 	text := extractTextContent(result)

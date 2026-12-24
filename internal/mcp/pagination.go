@@ -21,8 +21,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -32,6 +35,9 @@ const (
 	defaultListLimit = 50
 	maxListLimit     = 200
 )
+
+// errCursorMismatch reports a cursor issued for another tool or other filters.
+var errCursorMismatch = errors.New("cursor does not match this query")
 
 type listCursor struct {
 	Offset      int    `json:"o"`
@@ -47,12 +53,69 @@ type listPage[T any] struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 
+func withLimit() mcp.ToolOption {
+	return mcp.WithInteger("limit",
+		mcp.Description("Page size, default 50, max 200"),
+		mcp.DefaultNumber(defaultListLimit),
+		mcp.Min(1),
+		mcp.Max(maxListLimit),
+	)
+}
+
+func withCursor() mcp.ToolOption {
+	return mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page"))
+}
+
+// foundText renders the text of a list result. It leads with the number of
+// matches, and adds the page size when the page does not hold all of them.
+func foundText(noun string, count, total int, body []byte) string {
+	showing := ""
+	if count != total {
+		showing = fmt.Sprintf(", showing %d", count)
+	}
+	return fmt.Sprintf("Found %d %s%s:\n\n%s", total, noun, showing, body)
+}
+
+// parseListPage reads limit and cursor. The SDK getters return the default for
+// a value of the wrong type, which would restart paging without an error, so
+// present values are checked here.
 func parseListPage(request mcp.CallToolRequest) (limit int, cursor string, err error) {
-	limit = request.GetInt("limit", defaultListLimit)
+	args := request.GetArguments()
+
+	limit = defaultListLimit
+	if raw, ok := args["limit"]; ok && raw != nil {
+		if limit, ok = integerArgument(raw); !ok {
+			return 0, "", fmt.Errorf("limit must be an integer")
+		}
+	}
 	if limit < 1 || limit > maxListLimit {
 		return 0, "", fmt.Errorf("limit must be between 1 and %d", maxListLimit)
 	}
-	return limit, request.GetString("cursor", ""), nil
+
+	if raw, ok := args["cursor"]; ok && raw != nil {
+		if cursor, ok = raw.(string); !ok {
+			return 0, "", fmt.Errorf("cursor must be the next_cursor string from the previous page")
+		}
+	}
+	return limit, cursor, nil
+}
+
+// integerArgument accepts JSON integers and their decimal string form.
+func integerArgument(raw any) (int, bool) {
+	switch v := raw.(type) {
+	case int:
+		return v, true
+	case float64:
+		if v != math.Trunc(v) || math.Abs(v) > math.MaxInt32 {
+			return 0, false
+		}
+		return int(v), true
+	case string:
+		n, err := strconv.Atoi(v)
+		return n, err == nil
+	default:
+		return 0, false
+	}
 }
 
 func listFingerprint(tool string, filters map[string]string) string {
@@ -97,7 +160,7 @@ func decodeListCursor(cursor, fingerprint string) (offset int, err error) {
 		return 0, fmt.Errorf("invalid cursor")
 	}
 	if payload.Fingerprint != fingerprint {
-		return 0, fmt.Errorf("cursor does not match this query")
+		return 0, errCursorMismatch
 	}
 	if payload.Offset < 0 {
 		return 0, fmt.Errorf("invalid cursor offset")

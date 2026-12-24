@@ -893,12 +893,16 @@ func main() {
 
 	// Start MCP server if enabled
 	if enableMCP {
-		mcpServer := mcp.NewServer(mcp.Readers{
+		mcpServer, err := mcp.NewServer(mcp.Readers{
 			FQDN: fqdnStore, Portal: portalStore, Alerts: alertmanagerStore,
 			Metrics: ctrlmetrics.Registry, Releases: releaseStore, Flows: flowGraphStore,
 			Components: componentStore, Maintenances: maintenanceStore, Incidents: incidentStore,
 			Images: imageStore, Scalers: scalerStore,
 		})
+		if err != nil {
+			setupLog.Error(err, "unable to create MCP server")
+			os.Exit(1)
+		}
 
 		switch mcpTransport {
 		case "stdio":
@@ -910,20 +914,12 @@ func main() {
 				}
 			}()
 		case "streamable-http":
-			aliases := []string{
-				"/mcp/dns", "/mcp/alerts", "/mcp/metrics", "/mcp/releases",
-				"/mcp/netpol", "/mcp/status", "/mcp/image", "/mcp/scalers",
-			}
 			setupLog.Info("mounting unified MCP server",
 				"transport", "streamable-http",
-				"path", "/mcp",
-				"aliases", aliases,
+				"path", mcp.HTTPPath,
+				"aliases", mcp.HTTPAliases(),
 			)
-			handler := mcpServer.Handler()
-			webServer.MountHandler("/mcp", handler)
-			for _, alias := range aliases {
-				webServer.MountHandler(alias, handler)
-			}
+			mcpServer.Mount(webServer.MountHandler)
 		default:
 			setupLog.Error(nil, "unknown MCP transport", "transport", mcpTransport)
 			os.Exit(1)

@@ -167,7 +167,7 @@ var _ = Describe("MCP Server", func() {
 			store := dnsstore.NewFQDNStore()
 			pStore := emptyPortalStore()
 
-			dnsServer := NewServer(Readers{FQDN: store, Portal: pStore})
+			dnsServer := newTestServer(Readers{FQDN: store, Portal: pStore})
 			Expect(dnsServer).NotTo(BeNil())
 			Expect(dnsServer.mcpServer).NotTo(BeNil())
 			Expect(dnsServer.fqdnReader).NotTo(BeNil())
@@ -179,8 +179,8 @@ var _ = Describe("MCP Server", func() {
 		Context("without filters", func() {
 			It("should return all FQDNs when no filters are applied", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{})
 
 				result, err := server.handleSearchFQDNs(ctx, request)
 
@@ -199,8 +199,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with query filter", func() {
 			It("should filter FQDNs by name substring", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					keyQuery: keyAPI,
 				})
 
@@ -219,8 +219,8 @@ var _ = Describe("MCP Server", func() {
 
 			It("should be case-insensitive", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					keyQuery: "API",
 				})
 
@@ -235,8 +235,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with source filter", func() {
 			It("should filter by manual source", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					keySource: "manual",
 				})
 
@@ -251,8 +251,8 @@ var _ = Describe("MCP Server", func() {
 
 			It("should filter by external-dns source", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					keySource: "external-dns",
 				})
 
@@ -271,8 +271,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with group filter", func() {
 			It("should filter by exact group name", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					"group": fqdnWeb,
 				})
 
@@ -289,8 +289,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with namespace filter", func() {
 			It("should filter by namespace", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					argNamespace: portalProduction,
 				})
 
@@ -306,8 +306,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with multiple filters", func() {
 			It("should combine query and source filters", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					keyQuery:  "example",
 					keySource: "manual",
 				})
@@ -324,8 +324,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with no results", func() {
 			It("should return appropriate message when no FQDNs match", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{
 					keyQuery: "nonexistent",
 				})
 
@@ -338,8 +338,8 @@ var _ = Describe("MCP Server", func() {
 
 			It("should return appropriate message when store is empty", func() {
 				store := dnsstore.NewFQDNStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{})
 
 				result, err := server.handleSearchFQDNs(ctx, request)
 
@@ -356,7 +356,7 @@ var _ = Describe("MCP Server", func() {
 					{
 						Name: "synced.example.com", Source: domaindns.SourceExternalDNS,
 						Groups: []string{fqdnWeb}, RecordType: "A",
-						Targets: []string{ip10dot1}, SyncStatus: "sync",
+						Targets: []string{ip10dot1}, SyncStatus: syncStatusSync,
 						Portals: []string{portalMain}, Namespace: nsDefault,
 					},
 					{
@@ -367,8 +367,8 @@ var _ = Describe("MCP Server", func() {
 					},
 				})
 
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{})
 
 				result, err := server.handleSearchFQDNs(ctx, request)
 
@@ -386,7 +386,7 @@ var _ = Describe("MCP Server", func() {
 				Expect(results).To(HaveLen(2))
 				// Sorted by name: drifted < synced
 				Expect(results[0].SyncStatus).To(Equal("notsync"))
-				Expect(results[1].SyncStatus).To(Equal("sync"))
+				Expect(results[1].SyncStatus).To(Equal(syncStatusSync))
 			})
 		})
 
@@ -417,14 +417,14 @@ var _ = Describe("MCP Server", func() {
 				_ = store.Replace(ctx, "default/test-dns-1", portalMain, views)
 				_ = store.Replace(ctx, "default/test-dns-copy", portalMain, views)
 
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("search_fqdns", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolSearchFQDNs, map[string]any{})
 
 				result, err := server.handleSearchFQDNs(ctx, request)
 
 				Expect(err).NotTo(HaveOccurred())
 				text := extractTextContent(result)
-				// handleSearchFQDNs deduplicates by name, so only 3 unique FQDNs
+				// handleSearchFQDNs deduplicates by name and record type, so only 3 unique FQDNs
 				Expect(text).To(ContainSubstring("Found 3 FQDN(s)"))
 			})
 		})
@@ -444,8 +444,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				store := dnsstore.NewFQDNStore()
-				server := NewServer(Readers{FQDN: store, Portal: pStore})
-				request := newCallToolRequest("list_portals", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: pStore})
+				request := newCallToolRequest(toolListPortals, map[string]any{})
 
 				result, err := server.handleListPortals(ctx, request)
 
@@ -469,8 +469,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				store := dnsstore.NewFQDNStore()
-				server := NewServer(Readers{FQDN: store, Portal: pStore})
-				request := newCallToolRequest("list_portals", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: pStore})
+				request := newCallToolRequest(toolListPortals, map[string]any{})
 
 				result, err := server.handleListPortals(ctx, request)
 
@@ -491,8 +491,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				store := dnsstore.NewFQDNStore()
-				server := NewServer(Readers{FQDN: store, Portal: pStore})
-				request := newCallToolRequest("list_portals", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: pStore})
+				request := newCallToolRequest(toolListPortals, map[string]any{})
 
 				result, err := server.handleListPortals(ctx, request)
 
@@ -506,8 +506,8 @@ var _ = Describe("MCP Server", func() {
 		Context("with no portals", func() {
 			It("should return appropriate message", func() {
 				store := dnsstore.NewFQDNStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-				request := newCallToolRequest("list_portals", map[string]any{})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				request := newCallToolRequest(toolListPortals, map[string]any{})
 
 				result, err := server.handleListPortals(ctx, request)
 
@@ -538,7 +538,7 @@ var _ = Describe("MCP Server", func() {
 					},
 				})
 
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 				request := newCallToolRequest("get_fqdn_details", map[string]any{
 					keyFqdn: fqdnAPI,
 				})
@@ -573,7 +573,7 @@ var _ = Describe("MCP Server", func() {
 					},
 				})
 
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 				request := newCallToolRequest("get_fqdn_details", map[string]any{
 					keyFqdn: "API.EXAMPLE.COM",
 				})
@@ -597,7 +597,7 @@ var _ = Describe("MCP Server", func() {
 					},
 				})
 
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 				request := newCallToolRequest("get_fqdn_details", map[string]any{
 					keyFqdn: "api.example.com.",
 				})
@@ -618,12 +618,12 @@ var _ = Describe("MCP Server", func() {
 					{
 						Name: fqdnAPI, Source: domaindns.SourceExternalDNS,
 						Groups: []string{keyAPI}, RecordType: "A",
-						Targets: []string{ip192dot1}, SyncStatus: "sync",
+						Targets: []string{ip192dot1}, SyncStatus: syncStatusSync,
 						Portals: []string{portalMain}, Namespace: nsDefault,
 					},
 				})
 
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 				request := newCallToolRequest("get_fqdn_details", map[string]any{
 					keyFqdn: fqdnAPI,
 				})
@@ -638,14 +638,14 @@ var _ = Describe("MCP Server", func() {
 				Expect(jsonStart).To(BeNumerically(">", 0))
 				var details FQDNDetails
 				Expect(json.Unmarshal([]byte(text[jsonStart:]), &details)).To(Succeed())
-				Expect(details.SyncStatus).To(Equal("sync"))
+				Expect(details.SyncStatus).To(Equal(syncStatusSync))
 			})
 		})
 
 		Context("with non-existing FQDN", func() {
 			It("should return not found message", func() {
 				store := seedDNSStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 				request := newCallToolRequest("get_fqdn_details", map[string]any{
 					keyFqdn: "nonexistent.example.com",
 				})
@@ -662,7 +662,7 @@ var _ = Describe("MCP Server", func() {
 		Context("with missing required parameter", func() {
 			It("should return error when fqdn is not provided", func() {
 				store := dnsstore.NewFQDNStore()
-				server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+				server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 				request := newCallToolRequest("get_fqdn_details", map[string]any{})
 
 				result, err := server.handleGetFQDNDetails(ctx, request)
@@ -687,8 +687,8 @@ var _ = Describe("MCP Server", func() {
 				},
 			})
 
-			server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-			request := newCallToolRequest("search_fqdns", map[string]any{})
+			server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+			request := newCallToolRequest(toolSearchFQDNs, map[string]any{})
 
 			result, err := server.handleSearchFQDNs(ctx, request)
 
@@ -714,8 +714,8 @@ var _ = Describe("MCP Server", func() {
 			})
 
 			store := dnsstore.NewFQDNStore()
-			server := NewServer(Readers{FQDN: store, Portal: pStore})
-			request := newCallToolRequest("list_portals", map[string]any{})
+			server := newTestServer(Readers{FQDN: store, Portal: pStore})
+			request := newCallToolRequest(toolListPortals, map[string]any{})
 
 			result, err := server.handleListPortals(ctx, request)
 
@@ -745,7 +745,7 @@ var _ = Describe("MCP Server", func() {
 				},
 			})
 
-			server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+			server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
 			request := newCallToolRequest("get_fqdn_details", map[string]any{
 				keyFqdn: fqdnAPI,
 			})
@@ -771,7 +771,7 @@ var _ = Describe("MCP Server", func() {
 		Describe("creation", func() {
 			It("should create server with list_metrics tool registered", func() {
 				reg := prometheus.NewRegistry()
-				server := NewServer(Readers{Metrics: reg})
+				server := newTestServer(Readers{Metrics: reg})
 				Expect(server).NotTo(BeNil())
 				Expect(server.mcpServer).NotTo(BeNil())
 				Expect(server.metricsGatherer).NotTo(BeNil())
@@ -790,8 +790,8 @@ var _ = Describe("MCP Server", func() {
 				reg.MustRegister(gauge)
 				gauge.Set(42)
 
-				server := NewServer(Readers{Metrics: reg})
-				request := newCallToolRequest("list_metrics", map[string]any{})
+				server := newTestServer(Readers{Metrics: reg})
+				request := newCallToolRequest(toolListMetrics, map[string]any{})
 
 				result, err := server.handleListMetrics(ctx, request)
 
@@ -828,8 +828,8 @@ var _ = Describe("MCP Server", func() {
 				})
 				reg.MustRegister(dnsGauge, httpCounter)
 
-				server := NewServer(Readers{Metrics: reg})
-				request := newCallToolRequest("list_metrics", map[string]any{
+				server := newTestServer(Readers{Metrics: reg})
+				request := newCallToolRequest(toolListMetrics, map[string]any{
 					"subsystem": mSubDNS,
 				})
 
@@ -857,8 +857,8 @@ var _ = Describe("MCP Server", func() {
 				})
 				reg.MustRegister(fqdnGauge, groupGauge)
 
-				server := NewServer(Readers{Metrics: reg})
-				request := newCallToolRequest("list_metrics", map[string]any{
+				server := newTestServer(Readers{Metrics: reg})
+				request := newCallToolRequest(toolListMetrics, map[string]any{
 					keySearch: keyFqdn,
 				})
 
@@ -872,8 +872,8 @@ var _ = Describe("MCP Server", func() {
 
 			It("should return message when no metrics match", func() {
 				reg := prometheus.NewRegistry()
-				server := NewServer(Readers{Metrics: reg})
-				request := newCallToolRequest("list_metrics", map[string]any{})
+				server := newTestServer(Readers{Metrics: reg})
+				request := newCallToolRequest(toolListMetrics, map[string]any{})
 
 				result, err := server.handleListMetrics(ctx, request)
 
@@ -894,7 +894,7 @@ var _ = Describe("MCP Server", func() {
 
 		Describe("creation", func() {
 			It("should create server with tools registered", func() {
-				server := NewServer(Readers{Releases: store})
+				server := newTestServer(Readers{Releases: store})
 				Expect(server).NotTo(BeNil())
 				Expect(server.mcpServer).NotTo(BeNil())
 				Expect(server.releaseReader).NotTo(BeNil())
@@ -916,9 +916,9 @@ var _ = Describe("MCP Server", func() {
 						Link:      "https://example.com/release",
 					},
 				})
-				server := NewServer(Readers{Releases: store})
+				server := newTestServer(Readers{Releases: store})
 
-				listReq := newCallToolRequest("list_releases", map[string]any{
+				listReq := newCallToolRequest(toolListReleases, map[string]any{
 					keyDay: day20260321,
 				})
 				result, err := server.handleListReleases(ctx, listReq)
@@ -932,8 +932,8 @@ var _ = Describe("MCP Server", func() {
 			})
 
 			It("should return no releases message when empty", func() {
-				server := NewServer(Readers{Releases: store})
-				request := newCallToolRequest("list_releases", map[string]any{})
+				server := newTestServer(Readers{Releases: store})
+				request := newCallToolRequest(toolListReleases, map[string]any{})
 
 				result, err := server.handleListReleases(ctx, request)
 
@@ -954,7 +954,7 @@ var _ = Describe("MCP Server", func() {
 
 		Describe("creation", func() {
 			It("should create server with list_images tool registered", func() {
-				s := NewServer(Readers{Images: store})
+				s := newTestServer(Readers{Images: store})
 				Expect(s).NotTo(BeNil())
 				Expect(s.mcpServer).NotTo(BeNil())
 				Expect(s.imageReader).NotTo(BeNil())
@@ -991,8 +991,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				It("should return all images when no filters", func() {
-					s := NewServer(Readers{Images: store})
-					req := newCallToolRequest("list_images", map[string]any{})
+					s := newTestServer(Readers{Images: store})
+					req := newCallToolRequest(toolListImages, map[string]any{})
 
 					result, err := s.handleListImages(ctx, req)
 
@@ -1015,8 +1015,8 @@ var _ = Describe("MCP Server", func() {
 							Workloads:  []domainimage.WorkloadRef{{Kind: kindDeploy, Namespace: nsDev, Name: nameSvc, Container: nameSvc}},
 						},
 					})
-					s := NewServer(Readers{Images: store})
-					req := newCallToolRequest("list_images", map[string]any{keyPortal: nsDev})
+					s := newTestServer(Readers{Images: store})
+					req := newCallToolRequest(toolListImages, map[string]any{keyPortal: nsDev})
 
 					result, err := s.handleListImages(ctx, req)
 
@@ -1028,8 +1028,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				It("should filter by registry", func() {
-					s := NewServer(Readers{Images: store})
-					req := newCallToolRequest("list_images", map[string]any{"registry": "ghcr.io"})
+					s := newTestServer(Readers{Images: store})
+					req := newCallToolRequest(toolListImages, map[string]any{"registry": "ghcr.io"})
 
 					result, err := s.handleListImages(ctx, req)
 
@@ -1041,8 +1041,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				It("should filter by tag_type", func() {
-					s := NewServer(Readers{Images: store})
-					req := newCallToolRequest("list_images", map[string]any{"tag_type": "semver"})
+					s := newTestServer(Readers{Images: store})
+					req := newCallToolRequest(toolListImages, map[string]any{"tag_type": "semver"})
 
 					result, err := s.handleListImages(ctx, req)
 
@@ -1053,8 +1053,8 @@ var _ = Describe("MCP Server", func() {
 				})
 
 				It("should filter by search substring", func() {
-					s := NewServer(Readers{Images: store})
-					req := newCallToolRequest("list_images", map[string]any{keySearch: nameWorker})
+					s := newTestServer(Readers{Images: store})
+					req := newCallToolRequest(toolListImages, map[string]any{keySearch: nameWorker})
 
 					result, err := s.handleListImages(ctx, req)
 
@@ -1067,8 +1067,8 @@ var _ = Describe("MCP Server", func() {
 
 			Context("with empty store", func() {
 				It("should return no images message", func() {
-					s := NewServer(Readers{Images: store})
-					req := newCallToolRequest("list_images", map[string]any{})
+					s := newTestServer(Readers{Images: store})
+					req := newCallToolRequest(toolListImages, map[string]any{})
 
 					result, err := s.handleListImages(ctx, req)
 
@@ -1098,8 +1098,8 @@ var _ = Describe("MCP Server", func() {
 		})
 
 		It("pages search_fqdns and rejects a reused cursor", func() {
-			server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-			first, err := server.handleSearchFQDNs(ctx, newCallToolRequest("search_fqdns", map[string]any{}))
+			server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+			first, err := server.handleSearchFQDNs(ctx, newCallToolRequest(toolSearchFQDNs, map[string]any{}))
 			Expect(err).NotTo(HaveOccurred())
 			page := decodeListPage(extractTextContent(first))
 			Expect(page.Count).To(Equal(50))
@@ -1107,7 +1107,7 @@ var _ = Describe("MCP Server", func() {
 			Expect(page.HasMore).To(BeTrue())
 			Expect(page.NextCursor).NotTo(BeEmpty())
 
-			second, err := server.handleSearchFQDNs(ctx, newCallToolRequest("search_fqdns", map[string]any{
+			second, err := server.handleSearchFQDNs(ctx, newCallToolRequest(toolSearchFQDNs, map[string]any{
 				keyCursor: page.NextCursor,
 			}))
 			Expect(err).NotTo(HaveOccurred())
@@ -1116,13 +1116,13 @@ var _ = Describe("MCP Server", func() {
 			Expect(next.HasMore).To(BeFalse())
 			Expect(itemNames(page)).NotTo(ContainElement(itemNames(next)[0]))
 
-			reused, err := server.handleListAlerts(ctx, newCallToolRequest("list_alerts", map[string]any{
+			reused, err := server.handleListAlerts(ctx, newCallToolRequest(toolListAlerts, map[string]any{
 				keyCursor: page.NextCursor,
 			}))
 			Expect(err).NotTo(HaveOccurred())
 			Expect(isErrorResult(reused)).To(BeTrue())
 
-			filtered, err := server.handleSearchFQDNs(ctx, newCallToolRequest("search_fqdns", map[string]any{
+			filtered, err := server.handleSearchFQDNs(ctx, newCallToolRequest(toolSearchFQDNs, map[string]any{
 				keyQuery: "host-00", keyCursor: page.NextCursor,
 			}))
 			Expect(err).NotTo(HaveOccurred())
@@ -1130,9 +1130,9 @@ var _ = Describe("MCP Server", func() {
 		})
 
 		It("rejects limit 0 and limit 201", func() {
-			server := NewServer(Readers{FQDN: seedDNSStore(), Portal: emptyPortalStore()})
+			server := newTestServer(Readers{FQDN: seedDNSStore(), Portal: emptyPortalStore()})
 			for _, limit := range []int{0, 201} {
-				result, err := server.handleSearchFQDNs(ctx, newCallToolRequest("search_fqdns", map[string]any{keyLimit: limit}))
+				result, err := server.handleSearchFQDNs(ctx, newCallToolRequest(toolSearchFQDNs, map[string]any{keyLimit: limit}))
 				Expect(err).NotTo(HaveOccurred())
 				Expect(isErrorResult(result)).To(BeTrue())
 			}
@@ -1152,9 +1152,9 @@ var _ = Describe("MCP Server", func() {
 				})
 			}
 			Expect(releaseStore.Replace(ctx, "default/release-2026-03-21", entries)).To(Succeed())
-			server := NewServer(Readers{Releases: releaseStore})
+			server := newTestServer(Readers{Releases: releaseStore})
 
-			first, err := server.handleListReleases(ctx, newCallToolRequest("list_releases", map[string]any{}))
+			first, err := server.handleListReleases(ctx, newCallToolRequest(toolListReleases, map[string]any{}))
 			Expect(err).NotTo(HaveOccurred())
 			Expect(isErrorResult(first)).To(BeFalse())
 			firstText := extractTextContent(first)
@@ -1170,7 +1170,7 @@ var _ = Describe("MCP Server", func() {
 			Expect(json.Unmarshal([]byte(firstText[strings.Index(firstText, "{"):]), &selected)).To(Succeed())
 			Expect(selected.Day).To(Equal(day20260321))
 
-			second, err := server.handleListReleases(ctx, newCallToolRequest("list_releases", map[string]any{
+			second, err := server.handleListReleases(ctx, newCallToolRequest(toolListReleases, map[string]any{
 				keyPortal: portalMain,
 				keyDay:    selected.Day,
 				keyCursor: page.NextCursor,

@@ -26,20 +26,20 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-// registerTools registers metrics MCP tools.
+// registerMetricsTools registers metrics MCP tools.
 func (s *Server) registerMetricsTools() {
 	s.mcpServer.AddTool(
 		readOnlyTool("list_metrics", "List metrics",
 			"List current values of SRE Portal Prometheus metrics. "+
 				"Returns sreportal_* custom metrics with their current values, labels, and types.",
 			mcp.WithString("subsystem",
-				mcp.Description("Filter by metric subsystem: controller, dns, source, alertmanager, portal, http, mcp"),
+				mcp.Description("Filter by metric subsystem: controller, dns, source, alertmanager, portal, http, mcp, release, statuspage, imageregistry"),
 			),
 			mcp.WithString("search",
 				mcp.Description("Filter by metric name substring match"),
 			),
-			mcp.WithNumber("limit", mcp.Description("Page size, default 50, max 200")),
-			mcp.WithString("cursor", mcp.Description("Opaque cursor from the previous page")),
+			withLimit(),
+			withCursor(),
 		),
 		withToolMetrics("list_metrics", s.handleListMetrics),
 	)
@@ -75,5 +75,5 @@ func (s *Server) handleListMetrics(ctx context.Context, request mcp.CallToolRequ
 		return mcp.NewToolResultError(fmt.Sprintf("failed to marshal metrics: %v", err)), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("Found %d metric family(ies):\n\n%s", page.Count, string(jsonBytes))), nil
+	return mcp.NewToolResultText(foundText("metric family(ies)", page.Count, page.Total, jsonBytes)), nil
 }

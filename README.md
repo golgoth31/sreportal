@@ -104,7 +104,7 @@ Callable tools: `list_portals`, `search_fqdns`, `get_fqdn_details`, `list_alerts
 
 List tools take `limit` (default 50, max 200) and `cursor`. Detail tools stay unpaged: `get_fqdn_details`, `get_service_flows`, `get_platform_status`. `list_network_flows` pages edges and returns the nodes those edges touch.
 
-Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{fqdn}`.
+Resources: `sreportal://portals`, plus templates `sreportal://portal/{portal}/status`, `sreportal://portal/{portal}/alerts`, `sreportal://portal/{portal}/images`, `sreportal://portal/{portal}/scalers`, and `sreportal://portal/{portal}/fqdn/{+fqdn}`.
 
 Prompts: `portal_overview`, `firing_alerts`, `dns_failures`, `image_upgrades`, `failing_scalers`. Optional `portal` defaults to `main`.
 

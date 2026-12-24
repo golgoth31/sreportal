@@ -26,8 +26,8 @@ func TestSearchFQDNs_IncludesBookmark(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := NewServer(Readers{FQDN: store, Portal: emptyPortalStore()})
-	result, err := server.handleSearchFQDNs(ctx, newCallToolRequest("search_fqdns", map[string]any{}))
+	server := newTestServer(Readers{FQDN: store, Portal: emptyPortalStore()})
+	result, err := server.handleSearchFQDNs(ctx, newCallToolRequest(toolSearchFQDNs, map[string]any{}))
 	if err != nil {
 		t.Fatal(err)
 	}
