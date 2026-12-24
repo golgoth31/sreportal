@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.43.1](https://github.com/golgoth31/sreportal/compare/v1.43.0...v1.43.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deps:** update go-deps ([#425](https://github.com/golgoth31/sreportal/issues/425)) ([6c3d62b](https://github.com/golgoth31/sreportal/commit/6c3d62b6512a5a2bf5bfb9203c3e02f1b4ac708e))
+* **deps:** update web-deps ([#426](https://github.com/golgoth31/sreportal/issues/426)) ([aa34f7e](https://github.com/golgoth31/sreportal/commit/aa34f7ef4c4972788637cf64bb92f6fd3f101c66))
+* **web:** keep dark bookmark icons visible ([#427](https://github.com/golgoth31/sreportal/issues/427)) ([8e178e4](https://github.com/golgoth31/sreportal/commit/8e178e47560af1569fb2480fe704c26a8b79ae67))
+
 ## [1.43.0](https://github.com/golgoth31/sreportal/compare/v1.42.0...v1.43.0) (2026-12-22)
 
 
