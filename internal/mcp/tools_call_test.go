@@ -283,6 +283,19 @@ func TestListMetricsSortedByName(t *testing.T) {
 	require.Contains(t, string(page.Items[0]), "alpha_total")
 }
 
+func TestListMetricsWithHistogram(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	histogram := prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: mNsSreport, Subsystem: mSubDNS, Name: "lookup_seconds", Buckets: []float64{0.5},
+	})
+	histogram.Observe(2)
+	registry.MustRegister(histogram)
+
+	page := decodeListPageT(t, callTool(t, newTestServer(Readers{Metrics: registry}), toolListMetrics, nil))
+	require.Len(t, page.Items, 1)
+	require.Contains(t, string(page.Items[0]), `"upper_bound": "+Inf"`)
+}
+
 func decodeListPageT(t *testing.T, result *mcp.CallToolResult) decodedListPage {
 	t.Helper()
 	text := extractTextContent(result)

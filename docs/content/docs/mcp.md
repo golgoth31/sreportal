@@ -40,7 +40,7 @@ List tools take `limit` (integer, default 50, max 200) and `cursor` (opaque stri
 | `search_fqdns` | Search for FQDNs matching criteria | `query`, `source`, `group`, `portal`, `namespace`, `limit`, `cursor` |
 | `get_fqdn_details` | Get detailed info about a specific FQDN | `fqdn` (required) |
 | `list_alerts` | List Alertmanager resources with their alerts, in every state unless `state` is set | `portal`, `namespace`, `search`, `state`, `limit`, `cursor` |
-| `list_metrics` | List Prometheus metrics from the operator's metrics registry | `subsystem`, `search`, `limit`, `cursor` |
+| `list_metrics` | List Prometheus metrics from the operator's metrics registry. The last histogram bucket has `upper_bound` set to the string `"+Inf"` | `subsystem`, `search`, `limit`, `cursor` |
 | `list_releases` | List release entries for a day. Response includes `previous_day` and `next_day` | `day` (optional, YYYY-MM-DD; defaults to the latest day with data), `portal` (defaults to `main`), `limit`, `cursor` |
 | `list_network_flows` | List network flows (nodes and directional edges) between services, databases, crons, and external endpoints | `portal`, `namespace`, `search`, `limit`, `cursor` |
 | `get_service_flows` | Get incoming and outgoing flows for a specific service | `service` (required), `portal` (optional) |

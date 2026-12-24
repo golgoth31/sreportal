@@ -17,6 +17,7 @@ limitations under the License.
 package metrics
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -54,6 +55,19 @@ type HistogramValue struct {
 type HistogramBucket struct {
 	CumulativeCount uint64  `json:"cumulative_count"`
 	UpperBound      float64 `json:"upper_bound"`
+}
+
+// MarshalJSON writes an infinite upper bound as the string "+Inf", the spelling
+// Prometheus uses, because JSON numbers cannot represent infinity.
+func (b HistogramBucket) MarshalJSON() ([]byte, error) {
+	var upperBound any = b.UpperBound
+	if math.IsInf(b.UpperBound, 1) {
+		upperBound = "+Inf"
+	}
+	return json.Marshal(struct {
+		CumulativeCount uint64 `json:"cumulative_count"`
+		UpperBound      any    `json:"upper_bound"`
+	}{b.CumulativeCount, upperBound})
 }
 
 // Gather collects metrics from the given gatherer, filtering to sreportal_* metrics only.

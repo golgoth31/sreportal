@@ -17,6 +17,8 @@ limitations under the License.
 package metrics_test
 
 import (
+	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -234,4 +236,15 @@ func TestGather_CombinedFilters(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, families, 1)
 	assert.Equal(t, "sreportal_dns_fqdns_total", families[0].Name)
+}
+
+func TestHistogramBucket_MarshalJSON(t *testing.T) {
+	for want, bound := range map[string]float64{
+		`{"cumulative_count":3,"upper_bound":0.5}`:    0.5,
+		`{"cumulative_count":3,"upper_bound":"+Inf"}`: math.Inf(1),
+	} {
+		got, err := json.Marshal(domainmetrics.HistogramBucket{CumulativeCount: 3, UpperBound: bound})
+		require.NoError(t, err)
+		assert.JSONEq(t, want, string(got))
+	}
 }
