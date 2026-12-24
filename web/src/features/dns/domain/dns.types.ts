@@ -149,7 +149,10 @@ export function bookmarkTitle(fqdn: Fqdn): string {
   return fqdn.name.split(".")[0] ?? fqdn.name;
 }
 
-/** selfh.st icon URL for a slug. `light` selects the pale ink variant. */
+/**
+ * selfh.st icon URL for a slug. `light` selects the pale ink variant, which
+ * does not exist for every icon: callers must handle a 404.
+ */
 export function bookmarkIconUrl(
   icon: string,
   format: "svg" | "png",
@@ -159,13 +162,19 @@ export function bookmarkIconUrl(
   return `${SELFHST_ICON_CDN}/${format}/${slug}.${format}`;
 }
 
-const DARK_INK_LUMINANCE = 0.15;
+/** WCAG 2.x minimum contrast for graphical objects. */
+const MIN_ICON_CONTRAST = 3;
+/** Below this share of readable pixels, an icon is considered lost on dark. */
+const MIN_READABLE_SHARE = 0.35;
+/** Pixels fainter than this are antialiasing or background, not ink. */
+const MIN_INK_ALPHA = 128;
 
 function channelLuminance(value: number): number {
   const c = value / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
+/** WCAG relative luminance (0-1) of an sRGB colour. */
 function relativeLuminance(r: number, g: number, b: number): number {
   return (
     0.2126 * channelLuminance(r) +
@@ -174,72 +183,31 @@ function relativeLuminance(r: number, g: number, b: number): number {
   );
 }
 
-function parseHexRgb(color: string): [number, number, number] | null {
-  const hex = color.slice(1);
-  if (hex.length === 3 || hex.length === 4) {
-    const r = hex.charAt(0);
-    const g = hex.charAt(1);
-    const b = hex.charAt(2);
-    return [
-      Number.parseInt(r + r, 16),
-      Number.parseInt(g + g, 16),
-      Number.parseInt(b + b, 16),
-    ];
-  }
-  if (hex.length === 6 || hex.length === 8) {
-    return [
-      Number.parseInt(hex.slice(0, 2), 16),
-      Number.parseInt(hex.slice(2, 4), 16),
-      Number.parseInt(hex.slice(4, 6), 16),
-    ];
-  }
-  return null;
-}
-
-/** Relative luminance of a paint, or null when the paint should be ignored. */
-function paintLuminance(paint: string): number | null {
-  const value = paint.trim().toLowerCase();
-  if (value === "none" || value === "transparent") {
-    return null;
-  }
-  if (value.startsWith("url(") || value === "white") {
-    return 1;
-  }
-  if (value === "black") {
-    return 0;
-  }
-  if (value.startsWith("#")) {
-    const rgb = parseHexRgb(value);
-    return rgb ? relativeLuminance(...rgb) : 1;
-  }
-  const rgb = value.match(
-    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/,
-  );
-  if (rgb) {
-    return relativeLuminance(Number(rgb[1]), Number(rgb[2]), Number(rgb[3]));
-  }
-  return 1;
-}
+/** Luminance an ink needs on the dark `--card` colour (#141619, index.css). */
+const MIN_READABLE_LUMINANCE =
+  MIN_ICON_CONTRAST * (relativeLuminance(0x14, 0x16, 0x19) + 0.05) - 0.05;
 
 /**
- * True when an SVG would disappear on the dark canvas: no paint (default
- * black) or every explicit fill/stroke is dark. Gradients count as visible.
+ * True when most of a rendered icon is too dark to read on the dark card.
+ * Takes RGBA bytes, so it sees what the browser paints: default black shapes,
+ * gradients and CSS colours included. A blank render returns false.
  */
-export function svgInkIsDark(svg: string): boolean {
-  if (
-    /<(?:linear|radial)Gradient\b/i.test(svg) ||
-    /(?:fill|stroke)\s*=\s*["']url\(/i.test(svg)
-  ) {
-    return false;
+export function iconNeedsLightInk(rgba: Uint8ClampedArray): boolean {
+  let ink = 0;
+  let readable = 0;
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if ((rgba[i + 3] ?? 0) < MIN_INK_ALPHA) {
+      continue;
+    }
+    ink += 1;
+    const luminance = relativeLuminance(
+      rgba[i] ?? 0,
+      rgba[i + 1] ?? 0,
+      rgba[i + 2] ?? 0,
+    );
+    if (luminance >= MIN_READABLE_LUMINANCE) {
+      readable += 1;
+    }
   }
-  const paints = [
-    ...svg.matchAll(/(?:fill|stroke)\s*=\s*["']([^"']+)["']/gi),
-  ].map((match) => match[1] ?? "");
-  const luminances = paints
-    .map(paintLuminance)
-    .filter((value): value is number => value !== null);
-  if (luminances.length === 0) {
-    return true;
-  }
-  return luminances.every((value) => value < DARK_INK_LUMINANCE);
+  return ink > 0 && readable / ink < MIN_READABLE_SHARE;
 }

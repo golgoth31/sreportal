@@ -1,6 +1,7 @@
 import { GlobeIcon } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 
+import { useDarkTheme } from "@/hooks/useDarkTheme";
 import { cn } from "@/lib/utils";
 import {
   bookmarkIconUrl,
@@ -8,10 +9,10 @@ import {
   fqdnHref,
   hasSyncStatus,
   isSynced,
-  svgInkIsDark,
   type Bookmark,
   type Fqdn,
 } from "../domain/dns.types";
+import { useIconNeedsLightInk } from "../hooks/useIconNeedsLightInk";
 import { syncDotClass } from "./syncDot";
 
 interface BookmarkGridProps {
@@ -62,7 +63,7 @@ function BookmarkTile({ fqdn, bookmark }: { fqdn: Fqdn; bookmark: Bookmark }) {
       className="surface surface-interactive flex flex-col items-center gap-2 px-3 py-3 text-center"
     >
       <span className="relative">
-        <BookmarkIcon key={bookmark.icon || fqdn.name} icon={bookmark.icon} title={title} />
+        <BookmarkIcon key={bookmark.icon} icon={bookmark.icon} title={title} />
         {hasSyncStatus(fqdn.syncStatus) ? (
           <span
             aria-hidden="true"
@@ -85,66 +86,15 @@ function BookmarkTile({ fqdn, bookmark }: { fqdn: Fqdn; bookmark: Bookmark }) {
   );
 }
 
-function subscribeDarkTheme(onStoreChange: () => void): () => void {
-  const observer = new MutationObserver(onStoreChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["class"],
-  });
-  return () => observer.disconnect();
-}
-
-function getDarkThemeSnapshot(): boolean {
-  return document.documentElement.classList.contains("dark");
-}
-
-function useDarkTheme(): boolean {
-  return useSyncExternalStore(
-    subscribeDarkTheme,
-    getDarkThemeSnapshot,
-    () => false,
-  );
-}
-
 function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
   const dark = useDarkTheme();
   const [format, setFormat] = useState<"svg" | "png" | "fallback">(
     icon ? "svg" : "fallback",
   );
-  const inspectKey = `${icon}:${dark ? "dark" : "light"}`;
-  const [inspection, setInspection] = useState<{
-    key: string;
-    lightInk: boolean;
-  } | null>(null);
-  const lightInk =
-    dark && inspection?.key === inspectKey ? inspection.lightInk : false;
-  const inkReady =
-    !dark || !icon || format !== "svg" || inspection?.key === inspectKey;
-
-  useEffect(() => {
-    if (!dark || !icon) {
-      return;
-    }
-    let cancelled = false;
-    fetch(bookmarkIconUrl(icon, "svg"))
-      .then((response) => (response.ok ? response.text() : ""))
-      .then((svg) => {
-        if (!cancelled) {
-          setInspection({
-            key: inspectKey,
-            lightInk: svg !== "" && svgInkIsDark(svg),
-          });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInspection({ key: inspectKey, lightInk: false });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dark, icon, inspectKey]);
+  const [lightMissing, setLightMissing] = useState(false);
+  const inspect = dark && format === "svg" && !lightMissing;
+  const { data: needsLightInk, isPending } = useIconNeedsLightInk(icon, inspect);
+  const lightInk = inspect && needsLightInk === true;
 
   if (format === "fallback") {
     return (
@@ -157,7 +107,7 @@ function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
     );
   }
 
-  if (!inkReady) {
+  if (inspect && isPending) {
     return <span aria-hidden="true" className="block size-8" />;
   }
 
@@ -170,7 +120,7 @@ function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
       className="size-8 object-contain"
       onError={() => {
         if (lightInk) {
-          setInspection({ key: inspectKey, lightInk: false });
+          setLightMissing(true);
           return;
         }
         setFormat(format === "svg" ? "png" : "fallback");

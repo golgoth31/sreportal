@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   bookmarkIconUrl,
   bookmarkTitle,
-  svgInkIsDark,
   extractGroupNames,
   filterFqdns,
   fqdnHref,
+  iconNeedsLightInk,
   groupFqdnsByGroup,
   hasSyncStatus,
   isHttpUrl,
@@ -198,29 +198,32 @@ describe("bookmarks", () => {
       "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/github-light.svg",
     );
   });
+});
 
-  it("treats a near-black monochrome SVG as dark ink", () => {
-    expect(
-      svgInkIsDark(
-        '<svg><path d="M0 0" fill="#1b1f23" fill-rule="evenodd"/></svg>',
+describe("iconNeedsLightInk", () => {
+  /** RGBA bytes for `[count, r, g, b, a]` runs of pixels. */
+  function pixels(...runs: [number, number, number, number, number][]) {
+    return new Uint8ClampedArray(
+      runs.flatMap(([count, ...rgba]) =>
+        Array.from({ length: count }, () => rgba).flat(),
       ),
-    ).toBe(true);
-  });
+    );
+  }
 
-  it("treats an SVG with no fill as dark ink", () => {
-    expect(svgInkIsDark('<svg><path d="M0 0"/></svg>')).toBe(true);
-  });
-
-  it("treats a gradient logo as visible ink", () => {
-    expect(
-      svgInkIsDark(
-        '<svg><linearGradient id="g"/><path fill="url(#g)"/></svg>',
-      ),
-    ).toBe(false);
-  });
-
-  it("treats a teal logo as visible ink", () => {
-    expect(svgInkIsDark('<svg><path fill="#24a1c1"/></svg>')).toBe(false);
+  it.each([
+    ["black", pixels([10, 0, 0, 0, 255]), true],
+    ["GitHub ink #1b1f23", pixels([10, 0x1b, 0x1f, 0x23, 255]), true],
+    ["Debian red #a80030, under 3:1", pixels([10, 0xa8, 0, 0x30, 255]), true],
+    ["Target red #cc0000, over 3:1", pixels([10, 0xcc, 0, 0, 255]), false],
+    ["Rancher blue #2453ff", pixels([10, 0x24, 0x53, 0xff, 255]), false],
+    ["white", pixels([10, 255, 255, 255, 255]), false],
+    ["black with a small accent", pixels([9, 0, 0, 0, 255], [1, 240, 90, 40, 255]), true],
+    ["dark detail on a bright logo", pixels([5, 0, 0, 0, 255], [5, 229, 160, 13, 255]), false],
+    ["bright but transparent surroundings", pixels([5, 0, 0, 0, 255], [50, 255, 255, 255, 20]), true],
+    ["blank render", pixels([10, 0, 0, 0, 0]), false],
+    ["no pixels", new Uint8ClampedArray(), false],
+  ])("%s", (_name, rgba, expected) => {
+    expect(iconNeedsLightInk(rgba)).toBe(expected);
   });
 });
 
