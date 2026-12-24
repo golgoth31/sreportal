@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/golgoth31/sreportal/compare/v1.43.1...v2.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mcp:** list tools now return a page envelope and default to 50 items. Clients that expected a full dump must follow next_cursor.
+
+### Features
+
+* **mcp:** serve one sreportal MCP catalog ([#429](https://github.com/golgoth31/sreportal/issues/429)) ([f4236d0](https://github.com/golgoth31/sreportal/commit/f4236d01a688f867b6b806125381a6b5868de327))
+
 ## [1.43.1](https://github.com/golgoth31/sreportal/compare/v1.43.0...v1.43.1) (2026-12-24)
 
 
