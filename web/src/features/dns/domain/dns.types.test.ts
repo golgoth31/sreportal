@@ -6,6 +6,7 @@ import {
   extractGroupNames,
   filterFqdns,
   fqdnHref,
+  iconNeedsLightInk,
   groupFqdnsByGroup,
   hasSyncStatus,
   isHttpUrl,
@@ -190,6 +191,33 @@ describe("bookmarks", () => {
     expect(bookmarkIconUrl("grafana", "svg")).toBe(
       "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/grafana.svg",
     );
+  });
+});
+
+describe("iconNeedsLightInk", () => {
+  /** RGBA bytes for `[count, r, g, b, a]` runs of pixels. */
+  function pixels(...runs: [number, number, number, number, number][]) {
+    return new Uint8ClampedArray(
+      runs.flatMap(([count, ...rgba]) =>
+        Array.from({ length: count }, () => rgba).flat(),
+      ),
+    );
+  }
+
+  it.each([
+    ["black", pixels([10, 0, 0, 0, 255]), true],
+    ["GitHub ink #1b1f23", pixels([10, 0x1b, 0x1f, 0x23, 255]), true],
+    ["Debian red #a80030, under 3:1", pixels([10, 0xa8, 0, 0x30, 255]), true],
+    ["Target red #cc0000, over 3:1", pixels([10, 0xcc, 0, 0, 255]), false],
+    ["Rancher blue #2453ff", pixels([10, 0x24, 0x53, 0xff, 255]), false],
+    ["white", pixels([10, 255, 255, 255, 255]), false],
+    ["black with a small accent", pixels([9, 0, 0, 0, 255], [1, 240, 90, 40, 255]), true],
+    ["dark detail on a bright logo", pixels([5, 0, 0, 0, 255], [5, 229, 160, 13, 255]), false],
+    ["bright but transparent surroundings", pixels([5, 0, 0, 0, 255], [50, 255, 255, 255, 20]), true],
+    ["blank render", pixels([10, 0, 0, 0, 0]), false],
+    ["no pixels", new Uint8ClampedArray(), false],
+  ])("%s", (_name, rgba, expected) => {
+    expect(iconNeedsLightInk(rgba)).toBe(expected);
   });
 });
 

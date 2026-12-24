@@ -40,6 +40,12 @@ describe("theme tokens", () => {
     expect(token("--card")).not.toBe(token("--background"));
   });
 
+  it("keeps the dark card colour in step with the bookmark icon contrast", () => {
+    document.documentElement.classList.add("dark");
+    // Copied into MIN_READABLE_LUMINANCE (features/dns/domain/dns.types.ts).
+    expect(token("--card")).toBe("#141619");
+  });
+
   it("swaps the palette when the dark class is set", () => {
     const light = tokens(PALETTE);
     document.documentElement.classList.add("dark");

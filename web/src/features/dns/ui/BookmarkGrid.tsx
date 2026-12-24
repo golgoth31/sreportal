@@ -1,6 +1,7 @@
 import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useDarkTheme } from "@/hooks/useDarkTheme";
 import { cn } from "@/lib/utils";
 import {
   bookmarkIconUrl,
@@ -11,6 +12,7 @@ import {
   type Bookmark,
   type Fqdn,
 } from "../domain/dns.types";
+import { useIconNeedsLightInk } from "../hooks/useIconNeedsLightInk";
 import { syncDotClass } from "./syncDot";
 
 interface BookmarkGridProps {
@@ -61,7 +63,7 @@ function BookmarkTile({ fqdn, bookmark }: { fqdn: Fqdn; bookmark: Bookmark }) {
       className="surface surface-interactive flex flex-col items-center gap-2 px-3 py-3 text-center"
     >
       <span className="relative">
-        <BookmarkIcon icon={bookmark.icon} title={title} />
+        <BookmarkIcon key={bookmark.icon} icon={bookmark.icon} title={title} />
         {hasSyncStatus(fqdn.syncStatus) ? (
           <span
             aria-hidden="true"
@@ -85,9 +87,16 @@ function BookmarkTile({ fqdn, bookmark }: { fqdn: Fqdn; bookmark: Bookmark }) {
 }
 
 function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
+  const dark = useDarkTheme();
   const [format, setFormat] = useState<"svg" | "png" | "fallback">(
     icon ? "svg" : "fallback",
   );
+  const inspect = dark && format === "svg";
+  const { needsLightInk, isPending, markLightMissing } = useIconNeedsLightInk(
+    icon,
+    inspect,
+  );
+  const lightInk = inspect && needsLightInk;
 
   if (format === "fallback") {
     return (
@@ -100,14 +109,24 @@ function BookmarkIcon({ icon, title }: { icon: string; title: string }) {
     );
   }
 
+  if (inspect && isPending) {
+    return <span aria-hidden="true" className="block size-8" />;
+  }
+
   return (
     <img
-      src={bookmarkIconUrl(icon, format)}
+      src={bookmarkIconUrl(lightInk ? `${icon}-light` : icon, format)}
       alt={`${title} icon`}
       width={32}
       height={32}
       className="size-8 object-contain"
-      onError={() => setFormat(format === "svg" ? "png" : "fallback")}
+      onError={() => {
+        if (lightInk) {
+          markLightMissing();
+          return;
+        }
+        setFormat(format === "svg" ? "png" : "fallback");
+      }}
     />
   );
 }
