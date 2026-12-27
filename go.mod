@@ -13,8 +13,8 @@ require (
 	github.com/kubecloudscaler/kubecloudscaler v1.13.3
 	github.com/labstack/echo/v5 v5.5.0
 	github.com/mark3labs/mcp-go v1.10.0
-	github.com/onsi/ginkgo/v2 v2.40.2
-	github.com/onsi/gomega v1.47.4
+	github.com/onsi/ginkgo/v2 v2.40.4
+	github.com/onsi/gomega v1.47.5
 	github.com/openshift/client-go v0.0.0-20260810202730-ddca5e0b7146
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
