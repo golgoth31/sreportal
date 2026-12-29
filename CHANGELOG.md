@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.1](https://github.com/golgoth31/sreportal/compare/v2.0.0...v2.0.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update fontsource monorepo to v6 ([#434](https://github.com/golgoth31/sreportal/issues/434)) ([e5db39a](https://github.com/golgoth31/sreportal/commit/e5db39adb8077d61b83dad74770117ca14a26138))
+* **deps:** update go-deps ([#432](https://github.com/golgoth31/sreportal/issues/432)) ([fd5214f](https://github.com/golgoth31/sreportal/commit/fd5214fd38c2492ac34e01d2e4bf4c32578650a4))
+* **deps:** update go-deps ([#436](https://github.com/golgoth31/sreportal/issues/436)) ([8c7d632](https://github.com/golgoth31/sreportal/commit/8c7d6326f365827caf08f91479a15b903efa6344))
+* **deps:** update web-deps ([#433](https://github.com/golgoth31/sreportal/issues/433)) ([bbbe32b](https://github.com/golgoth31/sreportal/commit/bbbe32be04b893c0dc2b415ad4a8dbab77399da4))
+* **docs:** include bookmarks in screenshots ([#437](https://github.com/golgoth31/sreportal/issues/437)) ([5c40faf](https://github.com/golgoth31/sreportal/commit/5c40faf573d96d1765747633a693afcea709de8d))
+
 ## [2.0.0](https://github.com/golgoth31/sreportal/compare/v1.43.1...v2.0.0) (2026-12-24)
 
 
