@@ -24,6 +24,7 @@ import {
 import {
   ListFQDNsResponseSchema,
   FQDNSchema,
+  BookmarkSchema,
 } from "../src/gen/sreportal/v1/dns_pb.js";
 import {
   ListAlertsResponseSchema,
@@ -139,12 +140,12 @@ const fqdnsResponse = create(ListFQDNsResponseSchema, {
     create(FQDNSchema, { name: "api.example.com", source: "external-dns", groups: ["backend"], description: "Main API endpoint", recordType: "A", targets: ["10.0.1.10"], dnsResourceName: "api-dns", dnsResourceNamespace: "default", syncStatus: "sync" }),
     create(FQDNSchema, { name: "web.example.com", source: "external-dns", groups: ["frontend"], description: "Web application", recordType: "CNAME", targets: ["cdn.example.com"], dnsResourceName: "web-dns", dnsResourceNamespace: "default", syncStatus: "sync" }),
     create(FQDNSchema, { name: "auth.example.com", source: "external-dns", groups: ["backend"], description: "Auth service", recordType: "A", targets: ["10.0.1.20"], dnsResourceName: "auth-dns", dnsResourceNamespace: "default", syncStatus: "notsync" }),
-    create(FQDNSchema, { name: "grafana.internal.io", source: "manual", groups: ["monitoring"], description: "Grafana dashboard", recordType: "A", targets: ["10.0.2.10"], dnsResourceName: "grafana-dns", dnsResourceNamespace: "monitoring", syncStatus: "sync" }),
-    create(FQDNSchema, { name: "prometheus.internal.io", source: "manual", groups: ["monitoring"], description: "Prometheus server", recordType: "A", targets: ["10.0.2.11"], dnsResourceName: "prom-dns", dnsResourceNamespace: "monitoring", syncStatus: "sync" }),
+    create(FQDNSchema, { name: "grafana.internal.io", source: "manual", groups: ["monitoring"], description: "Grafana dashboard", recordType: "A", targets: ["10.0.2.10"], dnsResourceName: "grafana-dns", dnsResourceNamespace: "monitoring", syncStatus: "sync", bookmark: create(BookmarkSchema, { scheme: "https", port: 0, path: "/", icon: "grafana", url: "https://grafana.internal.io/" }) }),
+    create(FQDNSchema, { name: "prometheus.internal.io", source: "manual", groups: ["monitoring"], description: "Prometheus server", recordType: "A", targets: ["10.0.2.11"], dnsResourceName: "prom-dns", dnsResourceNamespace: "monitoring", syncStatus: "sync", bookmark: create(BookmarkSchema, { scheme: "http", port: 9090, path: "/", icon: "prometheus", url: "http://prometheus.internal.io:9090/" }) }),
     create(FQDNSchema, { name: "loki.internal.io", source: "manual", groups: ["monitoring"], description: "Loki log aggregation", recordType: "A", targets: ["10.0.2.12"], dnsResourceName: "loki-dns", dnsResourceNamespace: "monitoring", syncStatus: "notavailable" }),
-    create(FQDNSchema, { name: "argocd.platform.io", source: "external-dns", groups: ["platform"], description: "ArgoCD dashboard", recordType: "A", targets: ["10.0.3.1"], dnsResourceName: "argocd-dns", dnsResourceNamespace: "platform", syncStatus: "sync" }),
-    create(FQDNSchema, { name: "vault.platform.io", source: "external-dns", groups: ["platform", "security"], description: "HashiCorp Vault", recordType: "A", targets: ["10.0.3.2"], dnsResourceName: "vault-dns", dnsResourceNamespace: "platform", syncStatus: "sync" }),
-    create(FQDNSchema, { name: "keycloak.auth.io", source: "external-dns", groups: ["security"], description: "Keycloak SSO", recordType: "A", targets: ["10.0.4.1"], dnsResourceName: "kc-dns", dnsResourceNamespace: "auth", syncStatus: "sync" }),
+    create(FQDNSchema, { name: "argocd.platform.io", source: "external-dns", groups: ["platform"], description: "ArgoCD dashboard", recordType: "A", targets: ["10.0.3.1"], dnsResourceName: "argocd-dns", dnsResourceNamespace: "platform", syncStatus: "sync", bookmark: create(BookmarkSchema, { scheme: "https", port: 0, path: "/applications", icon: "argo-cd", url: "https://argocd.platform.io/applications" }) }),
+    create(FQDNSchema, { name: "vault.platform.io", source: "external-dns", groups: ["platform", "security"], description: "HashiCorp Vault", recordType: "A", targets: ["10.0.3.2"], dnsResourceName: "vault-dns", dnsResourceNamespace: "platform", syncStatus: "sync", bookmark: create(BookmarkSchema, { scheme: "https", port: 0, path: "/", icon: "vault", url: "https://vault.platform.io/" }) }),
+    create(FQDNSchema, { name: "keycloak.auth.io", source: "external-dns", groups: ["security"], description: "Keycloak SSO", recordType: "A", targets: ["10.0.4.1"], dnsResourceName: "kc-dns", dnsResourceNamespace: "auth", syncStatus: "sync", bookmark: create(BookmarkSchema, { scheme: "https", port: 0, path: "/", icon: "keycloak", url: "https://keycloak.auth.io/" }) }),
     create(FQDNSchema, { name: "rabbitmq.messaging.io", source: "external-dns", groups: ["backend"], description: "RabbitMQ cluster", recordType: "A", targets: ["10.0.5.1", "10.0.5.2"], dnsResourceName: "rmq-dns", dnsResourceNamespace: "messaging", syncStatus: "sync" }),
   ],
   totalSize: 10,
